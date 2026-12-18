@@ -283,6 +283,17 @@ function TreeTabClass:TreeTab(build)
 		end
 	end)
 	self.controls.powerReportList.shown = false
+	if (tonumber(os.getenv("POB_POWER_THREADS")) or 0) > 0 then
+		local report = self.controls.powerReportList
+		report.controls.searchPaths = new("ButtonControl"):ButtonControl({ "RIGHT", report.controls.filterSelect, "LEFT" }, { -8, 0, 120, 20 }, "Search paths", function()
+			require("Modules.NativeSearchPopup")(self)
+		end)
+		report.controls.searchPaths.shown = function()
+			local stat = self.build.calcsTab.powerStat
+			return stat and stat.stat and not stat.ignoreForNodes
+		end
+		report.controls.searchPaths.enabled = function() return not self.build.calcsTab.powerBuilder end
+	end
 	-- Progress callback from the CalcsTab power builder coroutine
 	self.powerBuilderToastActive = false
 	self.lastProgressToastUpdate = 0

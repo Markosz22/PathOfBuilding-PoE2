@@ -86,11 +86,17 @@ end
 
 -- Get calculator for other changes (adding/removing nodes, items, gems, etc)
 ---@param build Build
+---@param reuseNodeBase? boolean Only for node overrides on a fixed worker snapshot
 ---@return fun(override?: CalcOverride, useFullDPS?: boolean, fastCalcOptions?: table, skipEHP?: boolean): Output calcFunc
 ---@return Output output
-function calcs.getMiscCalculator(build)
+function calcs.getMiscCalculator(build, reuseNodeBase)
 	-- Run base calculation pass
 	local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR")
+	-- A worker processes only node overrides for one fixed build snapshot.
+	local nodeBase = reuseNodeBase and {
+		cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB,
+		copyBase = true, plainNodes = {},
+	} or nil
 	calcs.perform(env)
 	-- Capture per-skill Full DPS results and their input references during the base pass,
 	-- so accelerated calls can reuse results for skills whose inputs are unchanged
@@ -131,7 +137,7 @@ function calcs.getMiscCalculator(build)
 			end
 			return fastEnv.player.output
 		end
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override)
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, nodeBase)
 		env.triggerSourceCache = {}
 		calcs.perform(env, skipEHP)
 		if useFullDPS ~= false and usedFullDPS then

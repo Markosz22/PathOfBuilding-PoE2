@@ -1,0 +1,61 @@
+"""Reviewed links from original entry points to Rust. Never infer parity from imports."""
+# basename, original symbol(s), Rust source, native symbol(s), evidence, status, scope
+PORTS = [
+    ("CalcDefence", "hitChance", "defence", "pob_hit_chance", "defence", "Kernel", "Hit chance with and without the cap"),
+    ("CalcDefence", "monsterHitChance", "defence", "pob_monster_hit_chance", "defence", "Kernel", "Monster hit chance"),
+    ("CalcDefence", "deflectChance", "defence", "pob_deflect_chance", "defence", "Kernel", "Deflection with the data cap"),
+    ("CalcDefence", "armourReductionF", "defence", "pob_armour_reduction", "defence", "Kernel", "Floating point armour reduction"),
+    ("CalcDefence", "simulateHits", "ehp", "pob_simulate_hits simulate", "ehp", "Kernel", "Repeated hit loop after pool setup"),
+    ("CalcDefence", "reducePoolsByDamage", "ehp", "hit absorb", "ehp", "Partial", "Repeated hits only. Single hit and breakdown remain Lua"),
+    ("CalcDefence", "numberOfHitsToDie", "ehp", "pob_simulate_hits", "ehp", "Partial", "Lua initializes pools and recursion limits"),
+    ("CalcOffence", "rollHit", "hit", "pob_roll_hit", "hits", "Kernel", "Critical and lucky damage rolls"),
+    ("CalcOffence", "mitigateHit calcHitResist calcPenResist", "hit", "pob_mitigate_hit", "hits", "Kernel", "Hit mitigation, penetration and inversion"),
+    ("CalcOffence", "addLeech", "hit", "pob_add_leech", "hits", "Kernel", "Per-hit capped contributions only"),
+    ("CalcOffence", "processDamageConversion buildDamageConversion", "offence", "pob_normalize pob_convert", "conversion", "Partial", "Lua resolves modifiers. Rust normalizes and combines conversion stages"),
+    ("CalcOffence", "buildDamageGain", "offence", "pob_gain", "conversion", "Partial", "Lua gathers gain inputs. Rust combines them"),
+    ("CalcOffence", "damageRanges calcConvertedDamage calcGainedDamage", "offence", "pob_ranges", "conversion", "Kernel", "Converted, gained and summed base ranges"),
+    ("ModStore", "matchMod", "modifiers", "pob_match_mod and53", "flags", "Kernel", "Combined flag and keyword test. Empty masks short circuit"),
+    ("ModStore", "scaleEffect", "modifiers", "pob_scale_effect", "effect", "Kernel", "Numeric rounding for scaled modifiers"),
+    ("ModStore", "scaleMod", "modifiers", "pob_scale_mod", "tags", "Kernel", "Multiplier, PerStat and PercentStat arithmetic"),
+    ("ModStore", "modThreshold", "modifiers", "pob_mod_threshold", "tags", "Kernel", "Stat and multiplier threshold predicates"),
+    ("ModStore", "EvalMod", "modifiers", "pob_scale_mod pob_mod_threshold", "tags", "Partial", "Actor lookup, other tags and limits remain Lua"),
+    ("ModStore", "ScaleAddMod", "modifiers", "pob_scale_effect", "effect", "Partial", "Copies, keyed subvalues and precision selection remain Lua"),
+    ("PassiveSpec", "GetAllocationPath GetAllocationPathLua", "routes", "pob_routes routes", "routes", "Partial", "Rust BFS. Lua packs the graph and reconstructs paths"),
+    ("CalcsTab", "PowerBuilder PathPowerBuilder", "lib", "pob_start pob_poll", "power", "Partial", "Rust scheduling and scoring. Lua worker calculations and cluster handling"),
+    ("CalcsTab", "CalculatePowerStat CalculateCombinedOffDefStat", "lib", "score", "power", "Partial", "Worker scores only. Lua selects output fields"),
+    ("NativeSearch", "start poll close", "search", "pob_search_start next merge pob_search_poll", "search", "Partial", "New search over single paths and pairs. Lua evaluates each override"),
+    ("bench_ehp", "FILE", "ehp", "pob_hit_sweep", "sweep", "Kernel", "Fixed actor batch API used by the benchmark"),
+]
+# Evidence labels, log and substring, test driver, code anchor
+PROOFS = {
+    "defence": ("Defence inputs", "fireball", "Defence sweep matched", "bench", "local function checkInputs"),
+    "ehp": ("4,096 EHP", "fireball", "4096 EHP", "bench_ehp", "for n = 1, 4096"),
+    "sweep": ("1M fixed hits", "hits", "1000000 hit simulations exact", "bench_ehp", "local capacity"),
+    "hits": ("8,192 hits", "fireball", "8192 hit", "bench_offence", "for case = 1, 8192"),
+    "conversion": ("4,096 matrices", "fireball", "4096 conversion", "bench_offence", "for case = 1, 4096"),
+    "flags": ("65,536 masks", "fireball", "65536 modifier flag", "bench_modifiers", "for i = 1, 65536"),
+    "effect": ("16,384 effects", "fireball", "16384 effect scaling", "bench_modifiers", "local function effect"),
+    "tags": ("32,768 tags", "fireball", "32768 modifier scaling", "bench_modifiers", "local function check"),
+    "routes": ("4 route modes", "routes", "Promotion and skipped-root", "bench_routes", "local function check"),
+    "power": ("Node results", "fireball", "CombinedDPS exact", "bench", "local function compare"),
+    "search": ("Every candidate", "search", "Every candidate matched", "search", "if expected then"),
+}
+
+# File families that often share a call chain or compete for a frame.
+AREAS = {
+    "Calculation setup": "Calcs CalcSetup CalcBase CalcTools CalcActiveSkill",
+    "Actor state": "CalcPerform PartyTab",
+    "Offence": "CalcOffence",
+    "Defence and survival": "CalcDefence",
+    "Triggers": "CalcTriggers",
+    "Modifier engine": "ModDB ModList ModStore ModTools ModParser",
+    "Power and passives": "PassiveSpec PassiveTree PassiveTreeView TreeTab CalcsTab PowerReportListControl NotableDBControl PassiveMasteryControl DataLegionLookUpTableHelper TimelessJewelListControl TimelessJewelSocketControl",
+    "Trade and ranking": "TradeQueryGenerator TradeQuery TradeQueryRateLimiter TradeQueryRequests TradeHelpers TradeStatWeightMultiplierListControl",
+    "Items and crafting": "Item ItemTools ItemsTab ItemDBControl ItemSlotHelper ItemSlotControl ItemListControl ItemSetService ItemSetListControl SharedItemListControl SharedItemSetListControl",
+    "Skills and minions": "GemSelectControl GemTooltip SkillsTab SkillListControl SkillSetListControl SkillsSetService MinionListControl MinionSearchListControl",
+    "Comparisons": "CompareTab CompareBuySimilar CompareEntry ComparePowerReportListControl CompareCalcsHelpers",
+    "Breakdowns and display": "BuildDisplayStats CalcSections CalcSectionControl CalcBreakdown CalcBreakdownControl CalcFormat Tooltip TooltipHost StatDescriber",
+    "Configuration": "ConfigTab ConfigModBrowser ConfigOptions ConfigSetListControl ConfigSetService",
+    "Imports and storage": "Build BuildList BuildListHelpers BuildExportPoE2 BuildSiteTools ImportTab PoEAPI PoBArchivesProvider BuildSetService BuildListControl BuildSetListControl ExtBuildListControl ExtBuildListProvider UndoHandler",
+    "Core and startup": "Common Data Main Utils Launch LaunchServer LaunchInstall UpdateApply UpdateCheck HeadlessWrapper GameVersions",
+}

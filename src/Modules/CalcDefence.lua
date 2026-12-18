@@ -2019,18 +2019,16 @@ end
 
 -- function that iteratively reduces pools until life hits 0 to determine the number of hits it would take with given damage to die
 local function numberOfHitsToDie(output, actor, DamageIn)
-	local numHits = 0
+	local total = 0
 	DamageIn["cycles"] = DamageIn["cycles"] or 1
 	DamageIn["iterations"] = DamageIn["iterations"] or 0
 
 	-- Check damage in isn't 0
 	for _, damageType in ipairs(dmgTypeList) do
-		numHits = numHits + DamageIn[damageType]
+		total = total + DamageIn[damageType]
 	end
-	if numHits == 0 then
+	if total == 0 then
 		return m_huge
-	else
-		numHits = 0
 	end
 
 	local ward = output.Ward or 0
@@ -2090,6 +2088,11 @@ local function numberOfHitsToDie(output, actor, DamageIn)
 		DamageIn["TrackRecoupable"] = false
 		DamageIn["TrackLifeLossOverTime"] = false
 	end
+	return calcs.simulateHits(output, actor, DamageIn, poolTable)
+end
+
+function calcs.simulateHits(output, actor, DamageIn, poolTable)
+	local numHits = 0
 	local VaalArcticArmourHitsLeft = output.VaalArcticArmourLife
 	if DamageIn["cycles"] > 1 then
 		VaalArcticArmourHitsLeft = 0

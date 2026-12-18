@@ -15,6 +15,7 @@ local b_lshift = bit.lshift
 local b_rshift = bit.rshift
 local band = AND64 -- bit.band
 local bor = OR64 -- bit.bor
+local nativePath = (tonumber(os.getenv("POB_POWER_THREADS")) or 0) > 0 and require("Modules.NativePaths")
 
 local legacyClassIdMap = {
 	["0_1"] = { [0] = 2, [1] = 6, [2] = 9, [3] = 1, [4] = 7, [5] = 10 },
@@ -43,6 +44,7 @@ function PassiveSpecClass:PassiveSpec(build, treeVersion, convert)
 end
 
 function PassiveSpecClass:Init(treeVersion, convert)
+	self.nativePathCache = nil
 	self.treeVersion = treeVersion
 	self.tree = main:LoadTree(treeVersion)
 	self.ignoredNodes = { }
@@ -958,6 +960,7 @@ end
 
 -- Clear the allocated status of all non-class-start nodes
 function PassiveSpecClass:ResetNodes()
+	self.nativePathCache = nil
 	for id, node in pairs(self.nodes) do
 		if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 			node.alloc = false
@@ -1001,6 +1004,13 @@ local function pathHasUnallocGlobalNode(path)
 	return false
 end
 function PassiveSpecClass:GetAllocationPath(target, allocMode, allocatedOnly, skipRoot)
+	if nativePath then
+		return nativePath(self, target, allocMode, allocatedOnly, skipRoot)
+	end
+	return self:GetAllocationPathLua(target, allocMode, allocatedOnly, skipRoot)
+end
+
+function PassiveSpecClass:GetAllocationPathLua(target, allocMode, allocatedOnly, skipRoot)
 	if target.variantRequirement and (not target.variantRequirement.effectId or not self:IsNodeVariantVisible(target)) then
 		return
 	end
@@ -1148,6 +1158,7 @@ function PassiveSpecClass:AllocNode(node, altPath)
 end
 
 function PassiveSpecClass:DeallocSingleNode(node)
+	self.nativePathCache = nil
 	node.alloc = false
 	node.allocMode = 0
 	self.allocNodes[node.id] = nil
@@ -1608,6 +1619,7 @@ end
 
 -- Rebuilds dependencies and paths for all nodes
 function PassiveSpecClass:BuildAllDependsAndPaths()
+	self.nativePathCache = nil
 	for _, node in pairs(self.allocNodes) do
 		if node.variantRequirement and (not node.variantRequirement.effectId or not self:IsNodeVariantVisible(node)) then
 			self:DeallocSingleNode(node)
@@ -3036,6 +3048,7 @@ function PassiveSpecClass:GetNextAttributeIndexForNodeId(nodeId, currentAttribut
 end
 
 function PassiveSpecClass:SwitchVariantNode(nodeId, effectId)
+	self.nativePathCache = nil
 	local treeNode = self.tree.nodes[nodeId]
 	if not treeNode or not treeNode.isMultipleChoiceVariant then
 		return false

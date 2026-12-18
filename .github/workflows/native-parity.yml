@@ -1,0 +1,44 @@
+name: Rust parity
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [dev, feat/native-parity]
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: Rust parity against upstream dev
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Check drift and run fresh differential comparisons
+        shell: pwsh
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
+        run: |
+          if ($env:BASE -match '^0+$') { $env:BASE = 'origin/dev' }
+          python -B native/audit/gate.py --base $env:BASE
+          exit $LASTEXITCODE
+      - name: Save file and function changes and parity logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-parity-${{ github.run_id }}-${{ github.run_attempt }}
+          path: native/target/parity/
+          if-no-files-found: error

@@ -1,4 +1,5 @@
 # Development tools
+/native/target/
 .idea/
 .vs/
 .vscode/

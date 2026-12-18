@@ -11,6 +11,8 @@ local m_floor = math.floor
 
 -- Milliseconds of power calculations per frame before yielding back to the UI
 local powerBuilderFrameBudget = 16
+local powerThreads = tonumber(os.getenv("POB_POWER_THREADS")) or 0
+local nativePower = powerThreads > 0 and require("Modules.NativePower")
 
 local buffModeDropList = {
 	{ label = "Unbuffed", buffMode = "UNBUFFED" },
@@ -30,6 +32,7 @@ function CalcsTabClass:CalcsTab(build)
 	self.build = build
 
 	self.calcs = LoadModule("Modules/Calcs")
+	if nativePower then nativePower.install(self.calcs, powerThreads) end
 
 	self.input = { }
 	self.input.skill_number = 1
@@ -533,6 +536,7 @@ end
 -- Controls the coroutine that calculates node power
 function CalcsTabClass:BuildPower()
 	if self.powerBuildFlag then
+		if nativePower then nativePower.cancel(self) end
 		self.powerBuildFlag = false
 		self.powerMax = nil
 		self.pathPowerQueue = nil
@@ -566,9 +570,7 @@ local function powerCacheKey(env, node)
 	return key
 end
 
--- Estimate the offensive and defensive power of all unallocated nodes
-function CalcsTabClass:PowerBuilder()
-	-- local timer_start = GetTime()
+function CalcsTabClass:GetPowerCalculator()
 	local useFullDPS = self.powerStat and self.powerStat.stat == "FullDPS"
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	if useFullDPS and calcBase.FullDPS then
@@ -582,6 +584,12 @@ function CalcsTabClass:PowerBuilder()
 		local skipEHP = not (self.powerStat and self.powerStat.requiresEHP)
 		calcFunc = function(override) return miscCalcFunc(override, useFullDPS, nil, skipEHP) end
 	end
+	return calcFunc, calcBase, useFullDPS
+end
+
+-- Estimate the offensive and defensive power of all unallocated nodes
+function CalcsTabClass:PowerBuilder()
+	local calcFunc, calcBase, useFullDPS = self:GetPowerCalculator()
 	local cache = { }
 	-- Whole path calculations are only shown in the power report list, so they are deferred to PathPowerBuilder
 	local pathQueue = { }
@@ -646,6 +654,11 @@ function CalcsTabClass:PowerBuilder()
 		end
 	end
 
+	local scores
+	if nativePower and coroutine.running() then
+		scores = nativePower.calculate(self, distanceList, powerCacheKey, calcBase, powerThreads)
+		start = GetTime()
+	end
 	for _, data in ipairs(distanceList) do
 		local distance, nodes = data[1], data[2]
 		if self.nodePowerMaxDepth and self.nodePowerMaxDepth < distance then
@@ -654,12 +667,12 @@ function CalcsTabClass:PowerBuilder()
 		for nodeId, node in pairs(nodes) do
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] and not (distance == 1000 and node.ascendancyName) then
 				local key = powerCacheKey(self.mainEnv, node)
-				if not cache[key] then
+				if not scores and not cache[key] then
 					cache[key] = calcFunc({ addNodes = { [node] = true } }, useFullDPS)
 				end
 				local output = cache[key]
 				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					node.power.singleStat = scores and scores[key][1] or self:CalculatePowerStat(self.powerStat, output, calcBase)
 					if node.path and not node.ascendancyName then
 						newPowerMax.singleStat = m_max(newPowerMax.singleStat, node.power.singleStat)
 						if distance <= 1 then
@@ -675,7 +688,11 @@ function CalcsTabClass:PowerBuilder()
 						end
 					end
 				elseif not self.powerStat or not self.powerStat.ignoreForNodes then
-					node.power.offence, node.power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
+					if scores then
+						node.power.offence, node.power.defence = scores[key][1], scores[key][2]
+					else
+						node.power.offence, node.power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
+					end
 					node.power.singleStat = node.power.offence
 					if node.path and not node.ascendancyName then
 						newPowerMax.offence = m_max(newPowerMax.offence, node.power.offence)
@@ -686,12 +703,12 @@ function CalcsTabClass:PowerBuilder()
 				end
 			elseif node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = powerCacheKey(self.mainEnv, node).."_remove"
-				if not cache[key] then
+				if not scores and not cache[key] then
 					cache[key] = calcFunc({ removeNodes = { [node] = true } }, useFullDPS)
 				end
 				local output = cache[key]
 				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					node.power.singleStat = scores and scores[key][1] or self:CalculatePowerStat(self.powerStat, output, calcBase)
 					if node.depends and self.build.treeTab:IsPowerReportNode(node) then
 						node.power.pathPower = node.power.singleStat
 						if #node.depends > 1 then
@@ -752,10 +769,14 @@ end
 -- Calculate the power of allocating (or removing) the whole path to each node queued by PowerBuilder
 function CalcsTabClass:PathPowerBuilder()
 	local queue = self.pathPowerQueue
+	local scores
+	if nativePower and coroutine.running() then
+		scores = nativePower.calculate(self, nil, nil, queue.calcBase, powerThreads)
+	end
 	local start = GetTime()
 	for index, entry in ipairs(queue.list) do
 		local power = entry.node.power
-		power.pathPower = self:CalculatePowerStat(self.powerStat, queue.calcFunc(entry.override, queue.useFullDPS), queue.calcBase)
+		power.pathPower = scores and scores[index][1] or self:CalculatePowerStat(self.powerStat, queue.calcFunc(entry.override, queue.useFullDPS), queue.calcBase)
 		power.pathPowerPending = nil
 		if coroutine.running() and GetTime() - start > powerBuilderFrameBudget then
 			if self.build.powerBuilderProgressCallback then

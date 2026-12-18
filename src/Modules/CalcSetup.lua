@@ -253,6 +253,22 @@ function calcs.buildModListForNode(env, node, reuse, incSmallPassiveSkill, inclu
 		end
 	end
 
+	-- A worker's tree is fixed for the lifetime of its calculator. Remember
+	-- nodes whose original modifiers can be appended directly on later passes.
+	if env.plainNodes and env.plainNodes[node] == nil and not next(env.radiusJewelList) then
+		local plain = node.type ~= "Keystone" and node.allocMode == 0 and not node.modList.parent
+			and not (hasNoEffect or hasAllocNoEffect or hasScale or hasOtherEffect or hasExtraSkill or hasExplode)
+		for i = 1, #modList do
+			local mod = modList[i]
+			if mod[1] or mod.parsedLine or mod.name == "SmallPassiveSkillEffect"
+				or mod.name == "JewelSmallPassiveSkillEffect" or mod.name == "JewelNotablePassiveSkillEffect" then
+				plain = false
+				break
+			end
+		end
+		env.plainNodes[node] = plain
+	end
+
 	if (hasNoEffect and modList:Flag(nil, "PassiveSkillHasNoEffect")) or (env.allocNodes[node.id] and (hasAllocNoEffect and modList:Flag(nil, "AllocatedPassiveSkillHasNoEffect"))) then
 		wipeTable(modList)
 		hasScale = false
@@ -417,9 +433,12 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels, includeKeyst
 	end
 
 	-- calculate inc from SmallPassiveSkillEffect
+	local plainNodes = not next(env.radiusJewelList) and env.plainNodes
 	local inc = 0
 	for _, node in pairs(nodeList) do
-		inc = inc + node.modList:Sum("INC", nil ,"SmallPassiveSkillEffect")
+		if not (plainNodes and plainNodes[node]) then
+			inc = inc + node.modList:Sum("INC", nil, "SmallPassiveSkillEffect")
+		end
 	end
 
 	-- Add node modifiers
@@ -429,7 +448,13 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels, includeKeyst
 	-- allocating one each time.
 	local scratch = env.mode ~= "MAIN" and new("ModList"):ModList() or nil
 	for _, node in pairs(nodeList) do
-		local nodeModList = calcs.buildModListForNode(env, node, scratch, inc, includeKeystoneMods)
+		local nodeModList
+		if plainNodes and plainNodes[node] and inc == 0 then
+			node.grantedSkills = wipeTable(node.grantedSkills)
+			nodeModList = node.modList
+		else
+			nodeModList = calcs.buildModListForNode(env, node, scratch, inc, includeKeystoneMods)
+		end
 		modList:AddList(nodeModList)
 		if env.mode == "MAIN" then
 			node.finalModList = nodeModList
@@ -1046,6 +1071,16 @@ function calcs.initEnv(build, mode, override, specEnv)
 		env.enemyDB:AddList(build.partyTab.enemyModList)
 
 		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specCopy(env)
+	elseif specEnv.copyBase then
+		env.plainNodes = specEnv.plainNodes
+		-- Preserve insertion order and rounding within each bucket. A parent DB
+		-- would evaluate the base modifiers separately after the node modifiers.
+		modDB:AddDB(cachedPlayerDB)
+		modDB.conditions = copyTable(cachedPlayerDB.conditions)
+		modDB.multipliers = copyTable(cachedPlayerDB.multipliers)
+		enemyDB:AddDB(cachedEnemyDB)
+		enemyDB.conditions = copyTable(cachedEnemyDB.conditions)
+		enemyDB.multipliers = copyTable(cachedEnemyDB.multipliers)
 	else
 		env.modDB.parent = cachedPlayerDB
 		env.enemyDB.parent = cachedEnemyDB
