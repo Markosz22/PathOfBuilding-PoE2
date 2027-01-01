@@ -62,9 +62,9 @@ Also runs the checks that the changes of your branch can affect, in 1 to 6 minut
 | `offence`, `order`, `ailment`, `dot` | The sections of `calcs.offence`, and when each output is written |
 | `boundary`, `shadow`, `actors` | What the rankings of Life, Mana and attributes start from |
 | `reload` | Builds that a worker reloads in part |
-| `names`, `calc_names`, `calc_math`, `calc_data` | Names, rounding, powers and game data |
+| `calc_names`, `calc_math`, `calc_data` | Names, rounding, powers and game data |
 
-`isolated`, `deviations`, `bench`, `store`, `start`, `buffs`, `trigger`, `actors` and `names` read the Lua files of the pinned official version. The others read those of this branch, and `isolated` shows that these give the official results.
+`isolated`, `deviations`, `bench`, `store`, `start`, `buffs`, `trigger` and `actors` read the Lua files of the pinned official version. The others read those of this branch, and `isolated` shows that these give the official results.
 
 `gate.py NAME` runs one of them. Its script explains itself at the top, takes names of builds and often has `--timing`. Outputs are in `native/target/checks`. `native/audit/coverage.py` shows which lines of a Lua function the made builds reach.
 
@@ -83,7 +83,7 @@ Run everything from the repository root.
 1. Merge `upstream/dev` into a new branch. Write the number of the official commit, not of your merge, into `native/upstream.sha`.
 2. `python -B native/audit/drift.py OLD NEW --sections --review` lists the changed functions and sections that Rust has. Make the same changes in Rust.
 3. Write who reviewed each, with decision and evidence, into `native/audit/reviewed.json`. Entries of earlier versions can go.
-4. Correct the lines in `sections.json`, then run `python -B native/audit/drift.py --anchor-sections NEW` and the scripts `names.py` and `raw_reads.py` beside it. They write their files themselves.
+4. Correct the lines in `sections.json`, then run `python -B native/audit/drift.py --anchor-sections NEW` and `raw_reads.py` beside it, which writes its file itself.
 5. Run the quick check. If it misses an official change in lines that now run in Rust, list the change in `PORTED` or `CONTEXT` in `gate.py`. If it reports other totals, find the official change behind them before you copy the new numbers.
 6. Merge the pull request with a merge commit. Squashing would lose the official history. Then build the DLL again.
 

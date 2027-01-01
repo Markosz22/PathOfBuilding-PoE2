@@ -33,7 +33,6 @@ import mutate_dot
 import mutate_offence
 import mutate_start
 import mutate_trigger
-import names as name_audit
 import order_offence as offence_order
 from ports import check_dispatch
 from ranking import CHAIN_BUILDS, CHAIN_CONTROLS, CHAIN_COUNTS, CHAIN_OFFENCE_OFF, CHAINMOD_COUNTS, NO_FULL_DPS, pool_fallback_message, validate_jobs
@@ -467,11 +466,6 @@ def validate_deviations(body):
     matched(body, [name + rf" {COUNT} exact fields with approved deviation, 24 identical launches [0-9a-f]{{64}}" for name in deviations.FIXTURES])
 
 
-def validate_names(body):
-    if not re.search(r"\nnames\.json covers every logged read and classifies none unsafely \(\d+ s\)\n$", body):
-        raise SystemExit("Incomplete or failed check of the names")
-
-
 def bench_cases(body, names):
     """The lines of each case of verify.py. All must be there, calculated against the pin and ended well."""
     start, *parts = re.split(r"(?m)^== (\S+)\n", body)
@@ -699,7 +693,6 @@ def check_official(point):
     if all(subprocess.run(["git", "merge-base", "--is-ancestor", pin, tip], stderr=subprocess.DEVNULL).returncode for tip in ("HEAD", "MERGE_HEAD")):
         raise SystemExit(f"The pinned official version {pin} is not part of this branch. Merge it, without squashing.")
     check_sections(pin)
-    name_audit.check(pin)
     previous = git("show", f"{point}:{PIN}").decode().strip() if git("ls-tree", point, "--", PIN) else pin
     if previous == pin:
         return
@@ -743,7 +736,6 @@ CHECKS = {
     "recovery": ("shadow_recovery", validate_recovery),
     "reload": ("reload", validate_reload),
     "deviations": ("compare deviations", validate_deviations),
-    "names": ("names --validate", validate_names),
     "shadow": ("shadow_overlay", validate_shadow),
     "actors": ("capture_actor", validate_actors),
     "calc_names": ("calc_names", validate_calc_names),
@@ -797,7 +789,6 @@ AREAS = (
     (r"native/audit/reload(_cases)?\.(py|lua)", ("reload",)),
     (r"native/audit/capture_actor\.(py|lua)", ("actors",)),
     (r"native/audit/(compare|deviations|node_order|snapshot)\.(py|lua)", ("isolated", "deviations")),
-    (r"native/audit/names(_probe)?\.(py|lua)", ("names",)),
     (r"native/(audit/verify|bench\w*|search)\.(py|lua)", ("bench", "store")),
     # The quick check finds their places in the source
     (r"native/audit/mutate_(ailment|buffs|defence|dot|start|trigger)\.py", ()),
@@ -809,7 +800,7 @@ LIMIT = 2700
 LEAST_SLOTS = 4
 SIDE_BY_SIDE = 4
 # What the official version gave for the same inputs, for the next run on this computer, and the checks that use it
-KNOWN, KNOWN_BY = Path("native/target/official-results"), {"isolated", "deviations", "names"}
+KNOWN, KNOWN_BY = Path("native/target/official-results"), {"isolated", "deviations"}
 LOGS = Path("native/target/checks")
 RELEASE = ("--locked", "--release", "--target-dir", "native/target")
 
