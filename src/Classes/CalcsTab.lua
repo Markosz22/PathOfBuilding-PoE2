@@ -11,8 +11,6 @@ local m_floor = math.floor
 
 -- Milliseconds of power calculations per frame before yielding back to the UI
 local powerBuilderFrameBudget = 16
-local powerThreads = tonumber(os.getenv("POB_POWER_THREADS")) or 0
-local nativePower = powerThreads > 0 and require("Modules.NativePower")
 
 local buffModeDropList = {
 	{ label = "Unbuffed", buffMode = "UNBUFFED" },
@@ -32,7 +30,7 @@ function CalcsTabClass:CalcsTab(build)
 	self.build = build
 
 	self.calcs = LoadModule("Modules/Calcs")
-	if nativePower then nativePower.install(self.calcs, powerThreads) end
+	if main.nativePower then main.nativePower.install(self.calcs, main.activePowerThreads) end
 
 	self.input = { }
 	self.input.skill_number = 1
@@ -536,11 +534,11 @@ end
 
 -- Controls the coroutine that calculates node power
 function CalcsTabClass:BuildPower()
-	if nativePower and self.build.buildFlag then
+	if main.nativePower and self.build.buildFlag then
 		return -- The next frame recalculates the build first
 	end
 	if self.powerBuildFlag then
-		if nativePower then nativePower.cancel(self) end
+		if main.nativePower then main.nativePower.cancel(self) end
 		self.powerBuildFlag = false
 		self.powerMax = nil
 		self.pathPowerQueue = nil
@@ -555,7 +553,7 @@ function CalcsTabClass:BuildPower()
 		end
 		if coroutine.status(self.powerBuilder) == "dead" then
 			self.powerBuilder = nil
-			if res and nativePower and self.pathPowerQueue and self.pathPowerWanted then
+			if res and main.nativePower and self.pathPowerQueue and self.pathPowerWanted then
 				self:BuildPower()
 				if not self.powerBuilder then return end
 			end
@@ -630,7 +628,7 @@ function CalcsTabClass:PowerBuilder()
 	if not self.powerMax then
 		self.powerMax = newPowerMax
 	end
-	if coroutine.running() and not nativePower then
+	if coroutine.running() and not main.nativePower then
 		coroutine.yield()
 	end
 	
@@ -680,8 +678,8 @@ function CalcsTabClass:PowerBuilder()
 	end
 
 	local scores
-	if nativePower and coroutine.running() then
-		scores = nativePower.calculate(self, distanceList, powerCacheKey, calcBase, powerThreads)
+	if main.nativePower and coroutine.running() then
+		scores = main.nativePower.calculate(self, distanceList, powerCacheKey, calcBase, main.activePowerThreads)
 		start = GetTime()
 	end
 	for _, data in ipairs(distanceList) do
@@ -795,8 +793,8 @@ end
 function CalcsTabClass:PathPowerBuilder()
 	local queue = self.pathPowerQueue
 	local scores
-	if nativePower and coroutine.running() then
-		scores = nativePower.calculate(self, nil, nil, queue.calcBase, powerThreads)
+	if main.nativePower and coroutine.running() then
+		scores = main.nativePower.calculate(self, nil, nil, queue.calcBase, main.activePowerThreads)
 	end
 	local start = GetTime()
 	for index, entry in ipairs(queue.list) do

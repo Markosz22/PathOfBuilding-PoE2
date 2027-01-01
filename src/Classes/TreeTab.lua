@@ -280,7 +280,7 @@ function TreeTabClass:TreeTab(build)
 		end
 	end)
 	self.controls.powerReportList.shown = false
-	if (tonumber(os.getenv("POB_POWER_THREADS")) or 0) > 0 then
+	if main.nativePower then
 		local report = self.controls.powerReportList
 		report.controls.searchPaths = new("ButtonControl"):ButtonControl({ "RIGHT", report.controls.filterSelect, "LEFT" }, { -8, 0, 120, 20 }, "Search paths", function()
 			require("Modules.NativeSearchPopup")(self)

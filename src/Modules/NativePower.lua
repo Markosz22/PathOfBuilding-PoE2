@@ -127,10 +127,9 @@ local function runWorkers(tab, keys, ids, offsets, stat, values, width, threads,
 	return scores
 end
 
--- POB_NATIVE_RANKING=1: Rust serves the candidates it can (NativeRanking.lua).
+-- Optional native ranking: Rust serves the candidates it can (NativeRanking.lua).
 -- Loaded at the first ranking, after install, so that its capture wraps the
 -- native adapters as the worker shadow does.
-local rankingOn = os.getenv("POB_NATIVE_RANKING") == "1"
 
 local function calculate(tab, distances, cacheKey, base, threads)
 	local selection = tab.powerStat or data.powerStatList[1]
@@ -160,7 +159,7 @@ local function calculate(tab, distances, cacheKey, base, threads)
 		values[6], values[7] = base.EnergyShieldRegenRecovery, base.Life
 	end
 	local width = selection.stat and 1 or 8
-	if rankingOn and selection.stat then
+	if main.activeNativeRanking and selection.stat then
 		ranking = ranking or require("Modules.NativeRanking")(lib, runWorkers, cancel, startWorkers)
 		return ranking.calculate(tab, selection, keys, ids, offsets, stat, values, threads, not distances)
 	end

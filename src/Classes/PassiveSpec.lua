@@ -23,7 +23,6 @@ local legacyClassIdMap = {
 	["0_2"] = { [0] = 2, [1] = 8, [2] = 6, [3] = 9, [4] = 1, [5] = 7, [6] = 10 },
 	["0_3"] = { [0] = 2, [1] = 8, [2] = 6, [3] = 9, [4] = 1, [5] = 7, [6] = 10 },
 }
-local nativePath = (tonumber(os.getenv("POB_POWER_THREADS")) or 0) > 0 and require("Modules.NativePaths")
 
 ---@class PassiveSpec: UndoHandler
 ---@field nodes table<integer, Node>
@@ -1035,8 +1034,8 @@ local function pathHasUnallocGlobalNode(path)
 	return false
 end
 function PassiveSpecClass:GetAllocationPath(target, allocMode, allocatedOnly, skipRoot)
-	if nativePath then
-		return nativePath.allocation(self, target, allocMode, allocatedOnly, skipRoot)
+	if main.nativePaths then
+		return main.nativePaths.allocation(self, target, allocMode, allocatedOnly, skipRoot)
 	end
 	return self:GetAllocationPathLua(target, allocMode, allocatedOnly, skipRoot)
 end
@@ -1591,7 +1590,7 @@ end
 -- Multi-source 0-1 BFS to find what other root (i.e., allocated) nodes each node is closest to
 ---@param roots Node[] A list of currently allocated, and other nodes which should be considered as the sources of distances.
 function PassiveSpecClass:BuildNodePathsToRootNodes(roots)
-	if nativePath and nativePath.buildPaths(self, roots) then return end
+	if main.nativePaths and main.nativePaths.buildPaths(self, roots) then return end
 	-- A dequeue. We will keep a pointer to the start and end of this to keep
 	-- track of its length
 	local q = {}

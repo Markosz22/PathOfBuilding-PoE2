@@ -57,7 +57,7 @@ function Search:start(verify)
 	local xml = assert(self.build:SaveDB("code", true))
 	local request = lib.pob_search_start(xml, #xml, self.stat, self.baseline,
 		ffi.new("int[?]", #self.ids, self.ids), ffi.new("unsigned int[?]", #self.offsets, self.offsets),
-		#self.offsets - 1, self.budget, tonumber(os.getenv("POB_POWER_THREADS")), verify and 1 or 0)
+		#self.offsets - 1, self.budget, main.activePowerThreads, verify and 1 or 0)
 	if request == nil then return nil, "Could not start search workers." end
 	self.request = ffi.gc(request, lib.pob_search_drop)
 	return true
