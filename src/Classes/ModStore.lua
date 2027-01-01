@@ -16,6 +16,7 @@ local band = AND64 -- bit.band
 local bor = OR64 -- bit.bor
 
 local mod_createMod = modLib.createMod
+local calcs = require("Modules.CalcBase")
 
 -- Magic tables for caching multiplier/condition modifier names
 local multiplierName = setmetatable({ }, { __index = function(t, var)
@@ -78,6 +79,16 @@ local function getActor(self, actorType)
 	end
 end
 
+function calcs.scaleEffect(value, scale, precision, roundToNearest)
+	if precision then
+		local power = 10 ^ precision
+		return m_floor(value * scale * power) / power
+	elseif roundToNearest then
+		return roundSymmetric(value * scale)
+	end
+	return (m_modf(round(value * scale, 2)))
+end
+
 -- roundToNearest is reserved for effects that the game rounds instead of truncates.
 function ModStoreClass:ScaleAddMod(mod, scale, roundToNearest)
 	local unscalable = false
@@ -105,14 +116,7 @@ function ModStoreClass:ScaleAddMod(mod, scale, roundToNearest)
 		end
 		if type(subMod.value) == "number" then
 			local precision = ((data.highPrecisionMods[subMod.name] and data.highPrecisionMods[subMod.name][subMod.type])) or ((m_floor(subMod.value) ~= subMod.value) and data.defaultHighPrecision) or nil
-			if precision then
-				local power = 10 ^ precision
-				subMod.value = m_floor(subMod.value * scale * power) / power
-			elseif roundToNearest then
-				subMod.value = roundSymmetric(subMod.value * scale)
-			else
-				subMod.value = m_modf(round(subMod.value * scale, 2))
-			end
+			subMod.value = calcs.scaleEffect(subMod.value, scale, precision, roundToNearest)
 		end
 		self:AddMod(scaledMod)
 	end
@@ -483,6 +487,51 @@ local function isValidSocket(sockets, targetSocket)
 	return false
 end
 
+function calcs.matchMod(flags, keywordFlags, mod)
+	return band(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags)
+end
+
+-- Resolve actor-specific stats and multipliers in EvalMod. The arithmetic
+-- uses the same inputs for a scalar modifier and a nested modifier value.
+function calcs.scaleMod(value, tag, base, factor, limit)
+	local mult
+	if tag.type == "PercentStat" then
+		mult = base * (factor and factor / 100 or 1)
+		if tag.floor then mult = m_floor(mult) end
+	else
+		mult = m_floor(base / (factor or 1) + 0.0001)
+	end
+	local multiplier = tag.type == "Multiplier"
+	local lower = multiplier and tag.limitNegTotal
+	if limit and not tag.limitTotal and not lower then
+		mult = m_min(mult, limit)
+	end
+	if multiplier and tag.invert and mult ~= 0 then mult = 1 / mult end
+	value = value * mult + (tag.base or 0)
+	if tag.type == "PercentStat" then value = m_ceil(value) end
+	if limit and tag.limitTotal then
+		value = m_min(value, limit)
+	elseif limit and lower then
+		value = m_max(value, limit)
+	end
+	return value
+end
+
+local function scaleValue(value, tag, base, factor, limit)
+	if type(value) == "table" then
+		value = copyTable(value)
+		local target = value.mod or value
+		target.value = calcs.scaleMod(target.value, tag, base, factor, limit)
+		return value
+	end
+	return calcs.scaleMod(value, tag, base, factor, limit)
+end
+
+function calcs.modThreshold(value, threshold, upper, equals, percent)
+	if percent then threshold = threshold * (percent / 100) end
+	return not ((upper and value > threshold) or (equals and value ~= threshold) or (not upper and value < threshold))
+end
+
 ---@param mod Mod
 ---@param cfg? ModCfg
 ---@param globalLimits? table
@@ -527,50 +576,8 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 			if tag.divVar then
 				tag.div = GetMultiplier(self, tag.divVar, cfg)
 			end
-			local mult = m_floor(base / (tag.div or 1) + 0.0001)
-			local limitTotal
-			local limitNegTotal
-			if tag.limit or tag.limitVar then
-				local limit = tag.limit or GetMultiplier(limitTarget, tag.limitVar, cfg)
-				if tag.limitTotal then
-					limitTotal = limit
-				elseif tag.limitNegTotal then
-					limitNegTotal = limit
-				else
-					mult = m_min(mult, limit)
-				end
-			end
-			if tag.invert and mult ~= 0 then
-				mult = 1 / mult
-			end
-			if type(value) == "table" then
-				value = copyTable(value)
-				if value.mod then
-					value.mod.value = value.mod.value * mult + (tag.base or 0)
-					if limitTotal then
-						value.mod.value = m_min(value.mod.value, limitTotal)
-					end
-					if limitNegTotal then
-						value.mod.value = m_max(value.mod.value, limitNegTotal)
-					end
-				else
-					value.value = value.value * mult + (tag.base or 0)
-					if limitTotal then
-						value.value = m_min(value.value, limitTotal)
-					end
-					if limitNegTotal then
-						value.value = m_max(value.value, limitNegTotal)
-					end
-				end
-			else
-				value = value * mult + (tag.base or 0)
-				if limitTotal then
-					value = m_min(value, limitTotal)
-				end
-				if limitNegTotal then
-					value = m_max(value, limitNegTotal)
-				end
-			end
+			local limit = tag.limit or (tag.limitVar and GetMultiplier(limitTarget, tag.limitVar, cfg))
+			value = scaleValue(value, tag, base, tag.div, limit)
 		elseif tag.type == "MultiplierThreshold" then
 			local target = self
 			local thresholdTarget = self
@@ -599,18 +606,15 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 				mult = GetMultiplier(target, tag.var, cfg)
 			end
 			local threshold = tag.threshold or GetMultiplier(tag.thresholdActor and thresholdTarget or target, tag.thresholdVar, cfg)
-			if (tag.upper and mult > threshold) or (tag.equals and mult ~= threshold) or (not tag.upper and mult < threshold) then
+			if not calcs.modThreshold(mult, threshold, tag.upper, tag.equals) then
 				return
 			end
-		elseif tag.type == "PerStat" then
-			local base
-			local target = self
-			-- This functions similar to the above tagTypes in regard to which actor to use, but for PerStat
-			-- if the actor is 'parent', we don't want to return if we're already using 'parent', just keep using 'self'
+		elseif tag.type == "PerStat" or tag.type == "PercentStat" then
+			-- A missing parent actor here means the stat already belongs to self.
 			local actor = getActor(self, tag.actor)
-			if actor then
-				target = actor.modDB
-			end
+			local target = self
+			if actor then target = actor.modDB end
+			local base
 			if tag.statList then
 				base = 0
 				for _, stat in ipairs(tag.statList) do
@@ -619,88 +623,15 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 			else
 				base = GetStat(target, tag.stat, cfg)
 			end
-			if tag.divVar then
-				tag.div = GetMultiplier(self, tag.divVar, cfg)
-			end
-			local mult = m_floor(base / (tag.div or 1) + 0.0001)
-			local limitTotal
-			if tag.limit or tag.limitVar then
-				local limit = tag.limit or GetMultiplier(self, tag.limitVar, cfg)
-				if tag.limitTotal then
-					limitTotal = limit
-				else
-					mult = m_min(mult, limit)
-				end 
-			end
-			if type(value) == "table" then
-				value = copyTable(value)
-				if value.mod then
-					value.mod.value = value.mod.value * mult + (tag.base or 0)
-					if limitTotal then
-						value.mod.value = m_min(value.mod.value, limitTotal)
-					end
-				else
-					value.value = value.value * mult + (tag.base or 0)
-					if limitTotal then
-						value.value = m_min(value.value, limitTotal)
-					end
-				end
+			local factor
+			if tag.type == "PercentStat" then
+				factor = tag.percent or GetMultiplier(self, tag.percentVar, cfg)
 			else
-				value = value * mult + (tag.base or 0)
-				if limitTotal then
-					value = m_min(value, limitTotal)
-				end
+				if tag.divVar then tag.div = GetMultiplier(self, tag.divVar, cfg) end
+				factor = tag.div
 			end
-		elseif tag.type == "PercentStat" then
-			local base
-			local target = self
-			-- This functions similar to the above tagTypes in regard to which actor to use, but for PercentStat
-			-- if the actor is 'parent', we don't want to return if we're already using 'parent', just keep using 'self'
-			local actor = getActor(self, tag.actor)
-			if actor then
-				target = actor.modDB
-			end
-			if tag.statList then
-				base = 0
-				for _, stat in ipairs(tag.statList) do
-					base = base + GetStat(target, stat, cfg)
-				end
-			else
-				base = GetStat(target, tag.stat, cfg)
-			end
-			local percent = tag.percent or GetMultiplier(self, tag.percentVar, cfg)
-			local mult = base * (percent and percent / 100 or 1)
-			if tag.floor then
-				mult = m_floor(mult)
-			end
-			local limitTotal
-			if tag.limit or tag.limitVar then
-				local limit = tag.limit or GetMultiplier(self, tag.limitVar, cfg)
-				if tag.limitTotal then
-					limitTotal = limit
-				else
-					mult = m_min(mult, limit)
-				end 
-			end
-			if type(value) == "table" then
-				value = copyTable(value)
-				if value.mod then
-					value.mod.value = m_ceil(value.mod.value * mult + (tag.base or 0))
-					if limitTotal then
-						value.mod.value = m_min(value.mod.value, limitTotal)
-					end
-				else
-					value.value = m_ceil(value.value * mult + (tag.base or 0))
-					if limitTotal then
-						value.value = m_min(value.value, limitTotal)
-					end
-				end
-			else
-				value = m_ceil(value * mult + (tag.base or 0))
-				if limitTotal then
-					value = m_min(value, limitTotal)
-				end
-			end
+			local limit = tag.limit or (tag.limitVar and GetMultiplier(self, tag.limitVar, cfg))
+			value = scaleValue(value, tag, base, factor, limit)
 		elseif tag.type == "StatThreshold" then
 			local stat
 			if tag.statList then
@@ -712,11 +643,8 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 				stat = GetStat(self, tag.stat, cfg)
 			end
 			local threshold = tag.threshold or GetStat(self, tag.thresholdStat, cfg)
-			if tag.thresholdPercent or tag.thresholdPercentVar then
-				local thresholdPercent = tag.thresholdPercent or GetMultiplier(self, tag.thresholdPercentVar, cfg)
-				threshold = threshold * (thresholdPercent and thresholdPercent / 100 or 1)
-			end
-			if (tag.upper and stat > threshold) or (not tag.upper and stat < threshold) then
+			local percent = tag.thresholdPercent or (tag.thresholdPercentVar and GetMultiplier(self, tag.thresholdPercentVar, cfg))
+			if not calcs.modThreshold(stat, threshold, tag.upper, false, percent) then
 				return
 			end
 		elseif tag.type == "DistanceRamp" then

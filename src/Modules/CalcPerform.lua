@@ -430,6 +430,11 @@ local function calcBuffRadius(actor, key)
 		end
 	end
 end
+-- Overridden alongside the other calculations when the native backend is enabled.
+function calcs.nativeActorAttributes(modDB, output, breakdown, condList)
+	return false
+end
+
 local function calculateAttributes(modDB, output, breakdown, condList)
 	for _ = 1, 2 do -- Calculate twice because of circular dependency (X attribute higher than Y attribute)
 		for _, stat in ipairs({ "Str", "Dex", "Int" }) do
@@ -470,7 +475,7 @@ local function doActorAttribsConditions(env, actor)
 	local condList = modDB.conditions
 
 	-- Set conditions
-	if (actor.itemList["Weapon 2"] and actor.itemList["Weapon 2"].type == "Shield") then
+	if actor.itemList["Weapon 2"] and (actor.itemList["Weapon 2"].type == "Targe" or actor.itemList["Weapon 2"].type == "Buckler" or actor.itemList["Weapon 2"].type == "Crest Shield" or actor.itemList["Weapon 2"].type == "Tower Shield") then
 		condList["UsingShield"] = true
 	elseif (actor.itemList["Weapon 2"] and actor.itemList["Weapon 2"].type == "Focus") then
 		condList["UsingFocus"] = true
@@ -590,6 +595,9 @@ local function doActorAttribsConditions(env, actor)
 			if actor.mainSkill.skillTypes[SkillType.Vaal] then
 				condList["UsedVaalSkillRecently"] = true
 			end
+			if actor.mainSkill.skillTypes[SkillType.CanGainGlory] then
+				condList["UsedGlorySkillInPast20Sec"] = true
+			end
 			if actor.mainSkill.skillTypes[SkillType.Channel] then
 				condList["Channelling"] = true
 			end
@@ -685,36 +693,38 @@ local function doActorAttribsConditions(env, actor)
 	end
 
 	-- Calculate total attributes
-	calculateAttributes(modDB, output, breakdown, condList)
-	output.TotalAttr = output.Str + output.Dex + output.Int
+	if not calcs.nativeActorAttributes(modDB, output, breakdown, condList) then
+		calculateAttributes(modDB, output, breakdown, condList)
+		output.TotalAttr = output.Str + output.Dex + output.Int
 
-	-- Special case for Devotion / Tribute
-	output.Devotion = modDB:Sum("BASE", nil, "Devotion")
-	output.Tribute = modDB:Sum("BASE", nil, "Tribute")
+		-- Special case for Devotion / Tribute
+		output.Devotion = modDB:Sum("BASE", nil, "Devotion")
+		output.Tribute = modDB:Sum("BASE", nil, "Tribute")
 
-	-- Add attribute bonuses
-	if not modDB:Flag(nil, "NoAttributeBonuses") then
-		local inherentAttributeMultiplier = 1
-		if modDB:Flag(nil, "DoubledInherentAttributeBonuses") then
-			inherentAttributeMultiplier = 2
-		end
-		if not modDB:Flag(nil, "NoStrengthAttributeBonuses") then
-			if not modDB:Flag(nil, "NoStrBonusToLife") then
-				if modDB:Flag(nil, "HalvesLifeFromStrength") then
-					modDB:NewMod("Life", "BASE", output.Str * 1 * inherentAttributeMultiplier, "Strength")
-				else
-					modDB:NewMod("Life", "BASE", output.Str * 2 * inherentAttributeMultiplier, "Strength")
+		-- Add attribute bonuses
+		if not modDB:Flag(nil, "NoAttributeBonuses") then
+			local inherentAttributeMultiplier = 1
+			if modDB:Flag(nil, "DoubledInherentAttributeBonuses") then
+				inherentAttributeMultiplier = 2
+			end
+			if not modDB:Flag(nil, "NoStrengthAttributeBonuses") then
+				if not modDB:Flag(nil, "NoStrBonusToLife") then
+					if modDB:Flag(nil, "HalvesLifeFromStrength") then
+						modDB:NewMod("Life", "BASE", output.Str * 1 * inherentAttributeMultiplier, "Strength")
+					else
+						modDB:NewMod("Life", "BASE", output.Str * 2 * inherentAttributeMultiplier, "Strength")
+					end
 				end
 			end
-		end
-		if not modDB:Flag(nil, "NoDexterityAttributeBonuses") then
-			if not modDB:Flag(nil, "NoDexBonusToAccuracy") then
-				modDB:NewMod("Accuracy", "BASE", output.Dex * (modDB:Override(nil, "DexAccBonusOverride") or data.misc.AccuracyPerDexBase) * inherentAttributeMultiplier, "Dexterity")
+			if not modDB:Flag(nil, "NoDexterityAttributeBonuses") then
+				if not modDB:Flag(nil, "NoDexBonusToAccuracy") then
+					modDB:NewMod("Accuracy", "BASE", output.Dex * (modDB:Override(nil, "DexAccBonusOverride") or data.misc.AccuracyPerDexBase) * inherentAttributeMultiplier, "Dexterity")
+				end
 			end
-		end
-		if not modDB:Flag(nil, "NoIntelligenceAttributeBonuses") then
-			if not modDB:Flag(nil, "NoIntBonusToMana") then
-				modDB:NewMod("Mana", "BASE", output.Int * 2 * inherentAttributeMultiplier, "Intelligence")
+			if not modDB:Flag(nil, "NoIntelligenceAttributeBonuses") then
+				if not modDB:Flag(nil, "NoIntBonusToMana") then
+					modDB:NewMod("Mana", "BASE", output.Int * 2 * inherentAttributeMultiplier, "Intelligence")
+				end
 			end
 		end
 	end
@@ -818,6 +828,17 @@ local function doActorMisc(env, actor)
 			end
 			modDB.multipliers["BuffOnSelf"] = (modDB.multipliers["BuffOnSelf"] or 0) + 1
 		end
+		if modDB:Flag(nil, "Condition:CanGainSatiated") then
+			-- Satiated has max 10 stacks with nothing to change that for now.
+			local maxSatiatedStacks = modDB:Sum("BASE", skillCfg, "MaximumSatiated") * calcLib.mod(modDB, nil, "MaximumSatiated")
+			local satiatedMaxLifeGain = data.gameConstants.SatiationBaseMaximumLifePlusPercentPerStack
+			local satiatedPhysDamage = data.gameConstants.SatiationBasePercentDamageGainedAsPhysPerStack
+			modDB:NewMod("Life", "INC", satiatedMaxLifeGain, "Satiated", { type = "Multiplier", var = "SatiatedStack", limit = maxSatiatedStacks })
+			modDB:NewMod("DamageGainAsPhysical", "BASE", satiatedPhysDamage, "Satiated", { type = "Multiplier", var = "SatiatedStack", limit = maxSatiatedStacks })
+			if modDB:Sum("BASE", nil, "Multiplier:SatiatedStack") >= maxSatiatedStacks then
+				modDB:NewMod("Condition:HaveMaximumSatiated", "FLAG", true, "")
+			end
+		end
 		if modDB:Flag(nil, "Onslaught") then
 			local effect
 			--Loop detects if a Silver flask is used to grant Onslaught. If statement adds flask effect to calculation if one is being used
@@ -870,6 +891,12 @@ local function doActorMisc(env, actor)
 			local effect = m_floor(30 * (1 + modDB:Sum("INC", nil, "BuffEffectOnSelf") / 100))
 			modDB:NewMod("PhysicalDamageGainAsChaos", "BASE", effect, "Chaotic Might")
 		end
+		if modDB:Flag(nil, "Bloodwell") then
+			local maxCharges = env.itemModDB.multipliers["ManaFlask2MaxCharges"] or 0
+			local charges = m_min(env.modDB:Override(nil, "BloodwellChargesConsumed") or maxCharges, maxCharges)
+			local effectMod = 1 + modDB:Sum("INC", nil, "BuffEffectOnSelf") / 100
+			modDB:NewMod("DamageGainAsPhysical", "BASE", m_floor(charges * data.gameConstants["BloodwellMagnitudePerChargesMultiplier"] * effectMod), "Bloodwell")
+		end
 		if modDB:Flag(nil, "Adrenaline") then
 			local effectMod = 1 + modDB:Sum("INC", nil, "BuffEffectOnSelf") / 100
 			modDB:NewMod("Damage", "INC", m_floor(100 * effectMod), "Adrenaline")
@@ -920,10 +947,15 @@ local function doActorMisc(env, actor)
 			modDB:NewMod("Condition:CanWither", "FLAG", true, "Config")
 			local effect = modDB:Max(nil, "WitherEffectStack")
 			enemyDB:NewMod("DamageTakenOverTime", "INC", effect, "Withered", { type = "Multiplier", var = "WitheredStack", limit = 10 } )
-			local chaosHitEffect = modDB:Max(nil, "WitherChaosHitEffectStack")
-			if chaosHitEffect then
+			local playerEffect = modDB:Max(nil, "WitherPlayerEffectStack")
+			if playerEffect then
 				local playerStackLimit = enemyDB:Override(nil, "WitheredStacksFromYou") or 10
-				enemyDB:NewMod("ChaosDamageTaken", "INC", chaosHitEffect, "Withered", ModFlag.Hit, { type = "Multiplier", var = "WitheredStack", limit = playerStackLimit })
+				if modDB:Flag(nil, "WitheredAddsChaosHitDamageTaken") then
+					enemyDB:NewMod("ChaosDamageTaken", "INC", playerEffect, "Withered", ModFlag.Hit, { type = "Multiplier", var = "WitheredStack", limit = playerStackLimit })
+				end
+				if modDB:Flag(nil, "WitheredAddsFireHitDamageTaken") then
+					enemyDB:NewMod("FireDamageTaken", "INC", playerEffect, "Withered", ModFlag.Hit, { type = "Multiplier", var = "WitheredStack", limit = playerStackLimit })
+				end
 			end
 		end
 		if modDB:Flag(nil, "Condition:CanInflictIncision") then
@@ -1014,8 +1046,8 @@ local function doActorMisc(env, actor)
 			if stacks == maxStacks then
 				modDB:NewMod("Condition:HaveMaximumRage", "FLAG", true, "")
 			end
-			output.InherentRageLossDelay = 2 + modDB:Sum("BASE", nil, "InherentRageLossDelay")
-			output.InherentRageLoss = (not modDB:Flag(nil, "InherentRageLossIsPrevented")) and 10 * (1 + modDB:Sum("INC", nil, "InherentRageLoss") / 100) or 0
+			output.InherentRageLossDelay = data.gameConstants.BaseRageLossDelayMs / 1000 + modDB:Sum("BASE", nil, "InherentRageLossDelay")
+			output.InherentRageLoss = (not modDB:Flag(nil, "InherentRageLossIsPrevented")) and data.gameConstants.BaseRageLossPerMinute / 60 * (1 + modDB:Sum("INC", nil, "InherentRageLoss") / 100) or 0
 		end
 		if (env.configInput.multiplierManaBurnStacks or 0) > 0 then
 			local maxManaBurn = modDB:Sum("BASE", nil, "MaxManaBurnStacks")
@@ -1030,10 +1062,6 @@ local function doActorMisc(env, actor)
 			else
 				modDB:NewMod("Multiplier:EffectiveManaBurnStacks", "BASE", manaBurnStacks, "Config")
 			end
-		end
-		if modDB:Sum("BASE", nil, "CoveredInAshEffect") > 0 then
-			local effect = modDB:Sum("BASE", nil, "CoveredInAshEffect")
-			enemyDB:NewMod("FireDamageTaken", "INC", m_min(effect, 20), "Covered in Ash")
 		end
 		if modDB:Sum("BASE", nil, "CoveredInFrostEffect") > 0 then
 			local effect = modDB:Sum("BASE", nil, "CoveredInFrostEffect")
@@ -1405,7 +1433,7 @@ end
 -- 8. Calculates defence and offence stats (calcs.defence, calcs.offence)
 ---@param env Env
 ---@param skipEHP? boolean
-function calcs.perform(env, skipEHP)
+function calcs.perform(env, skipEHP, skipOffence)
 	---@type ModDB
 	local modDB = env.modDB
 	---@type ModDB
@@ -1481,23 +1509,27 @@ function calcs.perform(env, skipEHP)
 		for _, v in ipairs(conditions) do
 			local conditionName = string.format("Condition:%s", v.condition)
 			if v.applyToEnemy then
-				enemyDB:NewMod(v.condition, "FLAG", true)
-				enemyDB:NewMod(conditionName, "FLAG", true)
+				enemyDB:NewMod(v.condition, "FLAG", true, "Abyssal Wasting")
+				enemyDB:NewMod(conditionName, "FLAG", true, "Abyssal Wasting")
 			else
-				modDB:NewMod(v.condition, "FLAG", true)
-				modDB:NewMod(conditionName, "FLAG", true)
+				modDB:NewMod(v.condition, "FLAG", true, "Abyssal Wasting")
+				modDB:NewMod(conditionName, "FLAG", true, "Abyssal Wasting")
 			end
 		end
 	end
 
 	local minionTypeCount, undeadMinionTypeCount, ammoTypeCount, grenadeTypeCount = 0, 0, 0, 0
 	local minionCount, minionType, undeadMinionType, ammoType, grenadeType = { }, { }, { }, { }, { }
+	local loyaltyRedirect
 	for _, activeSkill in ipairs(env.player.activeSkillList) do
 		local skillFlags
 		if env.mode == "CALCS" then
 			skillFlags = activeSkill.activeEffect.statSetCalcs.skillFlags
 		else
 			skillFlags = activeSkill.activeEffect.statSet.skillFlags
+		end
+		if not loyaltyRedirect and activeSkill.skillData.loyaltyRedirect and activeSkill.minion and not skillFlags.disable then
+			loyaltyRedirect = activeSkill.skillData.loyaltyRedirect
 		end
 		if skillFlags.brand then
 			local attachLimit = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "BrandsAttachedLimit")
@@ -1617,7 +1649,7 @@ function calcs.perform(env, skipEHP)
 		end
 		env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount
 		env.modDB.multipliers["PersistentUndeadMinionTypes"] = undeadMinionTypeCount
-		ConPrintf("minionTypes: %d, undeadMinionTypes %d", minionTypeCount, undeadMinionTypeCount)
+		-- ConPrintf("minionTypes: %d, undeadMinionTypes %d", minionTypeCount, undeadMinionTypeCount)
 		if activeSkill.skillTypes[SkillType.CrossbowAmmoSkill] and not ammoType[activeSkill.activeEffect.grantedEffect.id] then
 			ammoTypeCount = ammoTypeCount + 1
 			ammoType[activeSkill.activeEffect.grantedEffect.id] = true
@@ -1933,13 +1965,17 @@ function calcs.perform(env, skipEHP)
 		for _, item in ipairs(orderedFlasks) do
 			flaskBuffsPerBase[item.baseName] = flaskBuffsPerBase[item.baseName] or {}
 			flaskBuffsPerBaseNonPlayer[item.baseName] = flaskBuffsPerBaseNonPlayer[item.baseName] or {}
-			flaskConditions["UsingFlask"] = true
-			flaskConditions["Using"..item.baseName:gsub("%s+", "")] = true
+			-- Mana flasks without recovery can be used, but never have an active flask effect
+			local hasFlaskEffect = item.flaskData.manaTotal ~= 0
+			if hasFlaskEffect then
+				flaskConditions["UsingFlask"] = true
+				flaskConditions["Using"..item.baseName:gsub("%s+", "")] = true
+			end
 			if item.base.flask.life and not modDB:Flag(nil, "CannotRecoverLifeOutsideLeech") then
 				flaskConditions["UsingLifeFlask"] = true
 			end
 			if item.base.flask.mana then
-				flaskConditions["UsingManaFlask"] = true
+				flaskConditions[hasFlaskEffect and "UsingManaFlask" or "UsedManaFlaskInPast8Sec"] = true
 			end
 			if not onlyRecovery and not modDB:Flag(nil, "FlasksDoNotApplyToPlayer") then
 				if item.base.flask.life and not modDB:Flag(nil, "CannotRecoverLifeOutsideLeech") then
@@ -1949,7 +1985,7 @@ function calcs.perform(env, skipEHP)
 					addFlaskGuard("Mana", item)
 				end
 			end
-			
+
 			if onlyRecovery then
 				if item.base.flask.life and not modDB:Flag(nil, "CannotRecoverLifeOutsideLeech") then
 					calcFlaskMods(item, "LifeFlask", calcFlaskRecovery("Life", item), {}, nil, flaskBuffs, flaskBuffsPerBase, onlyRecovery, checkNonRecoveryFlasksForMinions, flaskBuffsNonPlayer, flaskBuffsPerBaseNonPlayer)
@@ -1994,14 +2030,19 @@ function calcs.perform(env, skipEHP)
 		end
 	end
 
+	local charmLimit = m_min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), 6)
+	local equippedCharmCount = 0
+	for _ in pairs(env.equippedCharms or {}) do
+		equippedCharmCount = equippedCharmCount + 1
+	end
+	output.CharmLimit = charmLimit
+	output.EmptyCharms = m_max(0, charmLimit - equippedCharmCount)
 	local effectInc = modDB:Sum("INC", {actor = "player"}, "CharmEffect")
 	local effectIncMagic = modDB:Sum("INC", {actor = "player"}, "MagicCharmEffect")
-	local charmLimit = m_min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), 3)
 
 	-- charm breakdown
 	if breakdown then
 		output.CharmEffect = effectInc
-		output.CharmLimit = charmLimit
 	end
 
 
@@ -2054,17 +2095,20 @@ function calcs.perform(env, skipEHP)
 			end
 			return (a.id or 0) < (b.id or 0)
 		end)
+		local cannotUseCharms = modDB:Flag(nil, "CannotUseCharms")
 		for _, item in ipairs(orderedCharms) do
 			if charmLimit <= 0 then
 				break
 			end
+			-- Charms that cannot be used still fill their slots
 			charmLimit = charmLimit - 1
-			charmBuffsPerBase[item.baseName] = charmBuffsPerBase[item.baseName] or {}
-			charmConditions["UsingCharm"] = true
-			charmConditions["Using"..item.baseName:gsub("%s+", "")] = true
-			calcCharmMods(item, item.baseName, item.buffModList, item.modList, charmBuffs, charmBuffsPerBase)
+			if not cannotUseCharms then
+				charmBuffsPerBase[item.baseName] = charmBuffsPerBase[item.baseName] or {}
+				charmConditions["UsingCharm"] = true
+				charmConditions["Using"..item.baseName:gsub("%s+", "")] = true
+				calcCharmMods(item, item.baseName, item.buffModList, item.modList, charmBuffs, charmBuffsPerBase)
+			end
 		end
-		output.EmptyCharms = charmLimit
 		for charmCond, status in pairs(charmConditions) do
 			modDB.conditions[charmCond] = status
 		end
@@ -2131,6 +2175,7 @@ function calcs.perform(env, skipEHP)
 			end
 		end
 		local ignoreAttrReq = modDB:Flag(nil, "IgnoreAttributeRequirements")
+		local ignoreMainHandStr = modDB:Flag(nil, "IgnoreMainHandStrRequirement")
 		local strengthSatisfiesMeleeFlag = modDB:Flag(nil, "StrengthSatisfiesMeleeWeaponsAndSkills")
 		for _, attr in ipairs(attrTable) do
 			local breakdownAttr = attr
@@ -2151,7 +2196,9 @@ function calcs.perform(env, skipEHP)
 					local req = 0
 					if reqSource.source == "Item" then
 						if reqSource.sourceItem.base.weapon then
-							req = m_floor(reqSource[attr] * reqMultWeapon)
+							if not (ignoreMainHandStr and attr == "Str" and reqSource.sourceSlot == "Weapon 1") then
+								req = m_floor(reqSource[attr] * reqMultWeapon)
+							end
 						else
 							req = m_floor(reqSource[attr] * reqMultItem)
 						end
@@ -2525,8 +2572,9 @@ function calcs.perform(env, skipEHP)
 			elseif buff.type == "Aura" then
 				if env.mode_buffs then
 					-- Check for extra modifiers to apply to aura skills
+					-- Uses the skill's list as conditions such as BannerPlanted can be local to the skill
 					local extraAuraModList = { }
-					for _, value in ipairs(modDB:List(skillCfg, "ExtraAuraEffect")) do
+					for _, value in ipairs(skillModList:List(skillCfg, "ExtraAuraEffect")) do
 						local add = true
 						for _, mod in ipairs(extraAuraModList) do
 							if modLib.compareModParams(mod, value.mod) then
@@ -2825,8 +2873,8 @@ function calcs.perform(env, skipEHP)
 		if activeSkill.skillModList:Flag(nil, "Condition:CanWither") or (activeSkill.minion and env.minion and env.minion.modDB:Flag(nil, "Condition:CanWither")) then
 			local effect = activeSkill.minion and 5 or m_floor(5 * (1 + modDB:Sum("INC", nil, "WitherEffect") / 100))
 			modDB:NewMod("WitherEffectStack", "MAX", effect)
-			if not activeSkill.minion and modDB:Flag(nil, "WitheredAddsChaosHitDamageTaken") then
-				modDB:NewMod("WitherChaosHitEffectStack", "MAX", effect)
+			if not activeSkill.minion then
+				modDB:NewMod("WitherPlayerEffectStack", "MAX", effect)
 			end
 		end
 		if activeSkill.skillModList:Flag(nil, "ApplyCriticalWeakness") then
@@ -3204,7 +3252,8 @@ function calcs.perform(env, skipEHP)
 			if grantedEffect then
 				calcs.mergeSkillInstanceMods(env, gemModList, {
 					grantedEffect = grantedEffect,
-					level = value.level,
+					level = value.level or 1,
+					useDefaultCurseStats = not value.level,
 					quality = 0,
 				})
 				local curseModList = { }
@@ -3408,9 +3457,10 @@ function calcs.perform(env, skipEHP)
 	end
 	modDB.multipliers["CurseOnEnemy"] = #cursesInCurseSlots
 	for _, slot in ipairs(curseSlots) do
-		enemyDB.conditions["Cursed"] = true
 		if slot.isMark then
 			enemyDB.conditions["Marked"] = true
+		else
+			enemyDB.conditions["Cursed"] = true
 		end
 		if slot.modList then
 			enemyDB:AddList(slot.modList)
@@ -3661,7 +3711,11 @@ function calcs.perform(env, skipEHP)
 				end
 				calcs.doActorLifeManaSpirit(minion, true)
 				totalLife = totalLife + minion.output.Life
-				t_insert(lifeList, { name = minion.minionData and minion.minionData.name or activeSkill.activeEffect.grantedEffect.name, life = minion.output.Life })
+				t_insert(lifeList, {
+					name = minion.minionData and minion.minionData.name or activeSkill.activeEffect.grantedEffect.name,
+					life = minion.output.Life,
+					loyaltyRedirect = activeSkill.skillData.loyaltyRedirect,
+				})
 			end
 		end
 		return totalLife, lifeList
@@ -3678,12 +3732,18 @@ function calcs.perform(env, skipEHP)
 	end
 
 	-- Total life of damageable companions, for "% of Damage from Hits is taken from your Companion's Life before you"
-	if not skipEHP and modDB:HasMod("BASE", nil, "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected") and not modDB:Override(nil, "TotalCompanionLife") then
+	local globalCompanionRedirect = modDB:HasMod("BASE", nil, "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected")
+	if not skipEHP and (globalCompanionRedirect or loyaltyRedirect) and not modDB:Override(nil, "TotalCompanionLife") then
 		local totalCompanionLife, companionLifeList = calcMinionLifePool(env, buffs, function(activeSkill)
 			return activeSkill.skillTypes[SkillType.Companion] and not activeSkill.skillTypes[SkillType.MinionsAreUndamagable]
+				and (globalCompanionRedirect or activeSkill.skillData.loyaltyRedirect)
 		end)
 		modDB:NewMod("TotalCompanionLife", "BASE", totalCompanionLife, "Companions")
 		env.player.companionLifeList = companionLifeList
+	end
+	-- Loyalty and Romira's Requital share damage across all supported companions
+	if loyaltyRedirect then
+		modDB:NewMod("TakenFromCompanionBeforeYou", "BASE", loyaltyRedirect, "Supported Companions")
 	end
 
 	if enemyDB:Flag(env.player.mainSkill.skillCfg, "AbyssalWasted") then
@@ -3707,7 +3767,7 @@ function calcs.perform(env, skipEHP)
 		local effect = 0
 		for _, activeSkill in ipairs(env.player.activeSkillList) do
 			if source == "Config" then
-				-- Config exposure is a generic 20% exposure, so use any active skill that can apply this exposure as the source for skill-specific exposure effect.
+				-- Config exposure is a generic 30% exposure, so use any active skill that can apply this exposure as the source for skill-specific exposure effect.
 				if activeSkill.skillModList:HasMod("BASE", activeSkill.skillCfg, element.."ExposureChance") or activeSkill.skillModList:HasMod("FLAG", activeSkill.skillCfg, "InflictExposure") then
 					effect = m_max(effect, activeSkill.skillModList:Sum("INC", { source = "Skill" }, element.."ExposureEffect"))
 				end
@@ -3759,7 +3819,7 @@ function calcs.perform(env, skipEHP)
 	if not skipEHP then
 		calcs.buildDefenceEstimations(env, env.player)
 	end
-
+	if skipOffence then return end -- The caller reads only stats of the player that are final here
 	calcs.triggers(env, env.player)
 	calcs.offence(env, env.player, env.player.mainSkill)
 
@@ -3966,3 +4026,5 @@ function calcs.perform(env, skipEHP)
 	-- Cache skill data
 	cacheData(cacheSkillUUID(env.player.mainSkill, env), env)
 end
+-- For NativePerform.lua
+calcs.performPrivate = { legacies = legacies, getDecaySkillData = getDecaySkillData }

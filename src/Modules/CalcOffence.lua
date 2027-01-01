@@ -71,24 +71,45 @@ local globalOutput = nil
 ---@type Breakdown?
 local globalBreakdown = nil
 
+-- Keep modifier names and their argument order shared with the native batch evaluator.
+calcs.damageQueries = {
+	types = dmgTypeList,
+	skillConversion = function(fromType, toType)
+		return "SkillDamageConvertTo"..toType,
+			"Skill"..fromType.."DamageConvertTo"..toType
+	end,
+	conversion = function(fromType, toType)
+		return "DamageConvertTo"..toType,
+			fromType.."DamageConvertTo"..toType,
+			isElemental[fromType] and "ElementalDamageConvertTo"..toType or nil,
+			fromType ~= "Chaos" and "NonChaosDamageConvertTo"..toType or nil
+	end,
+	gain = function(fromType, toType)
+		return "DamageAs"..toType,
+			"DamageGainAs"..toType,
+			fromType.."DamageAs"..toType,
+			fromType.."DamageGainAs"..toType,
+			isElemental[fromType] and "ElementalDamageAs"..toType or nil,
+			isElemental[fromType] and "ElementalDamageGainAs"..toType or nil,
+			fromType ~= "Chaos" and "NonChaosDamageAs"..toType or nil,
+			fromType ~= "Chaos" and "NonChaosDamageGainAs"..toType or nil
+	end,
+	skillGain = function(fromType, toType)
+		return "SkillDamageGainAs"..toType,
+			"Skill"..fromType.."DamageGainAs"..toType,
+			isElemental[fromType] and "SkillElementalDamageGainAs"..toType or nil,
+			fromType ~= "Chaos" and "SkillNonChaosDamageGainAs"..toType or nil
+	end,
+}
+
 local function processDamageConversion(skillModList, skillCfg, fromType, skill)
 	local total = 0
 	local totalConv = wipeTable(tempTable1)
 
 	-- Calculate conversion for this damage type
 	for _, toType in ipairs(dmgTypeList) do
-		local conv
-		if skill then
-			conv = m_max(skillModList:Sum("BASE", skillCfg,
-				"SkillDamageConvertTo"..toType,
-				"Skill"..fromType.."DamageConvertTo"..toType), 0)
-		else
-			conv = m_max(skillModList:Sum("BASE", skillCfg,
-				"DamageConvertTo"..toType,
-				fromType.."DamageConvertTo"..toType,
-				isElemental[fromType] and "ElementalDamageConvertTo"..toType or nil,
-				fromType ~= "Chaos" and "NonChaosDamageConvertTo"..toType or nil), 0)
-		end
+		local names = skill and calcs.damageQueries.skillConversion or calcs.damageQueries.conversion
+		local conv = m_max(skillModList:Sum("BASE", skillCfg, names(fromType, toType)), 0)
 
 		totalConv[toType] = conv / 100
 		total = total + conv
@@ -140,6 +161,17 @@ local selfHitHandlers = {
 			return dmgBreakdown, totalDmgTaken
 		end
 	end,
+	["Sacrificial Flame"] = function(activeSkill, output, breakdown)
+		local damagePerFlame = activeSkill.skillData.fireDamagePerFlame
+		if damagePerFlame then
+			local flames = m_max(activeSkill.skillModList:Sum("BASE", nil, "Multiplier:SacrificialFlame"), 1)
+			local dmgBreakdown, totalDmgTaken = calcs.applyDmgTakenConversion(activeSkill, output, breakdown, "Fire", damagePerFlame * flames)
+			t_insert(dmgBreakdown, 1, s_format("%d ^8(base Fire damage)^7 * %d ^8(Sacrificial Flames)^7 = %d Fire damage", damagePerFlame, flames, damagePerFlame * flames))
+			t_insert(dmgBreakdown, 2, "")
+			t_insert(dmgBreakdown, s_format("Total Sacrificial Flame damage taken per use: %.2f", totalDmgTaken))
+			return dmgBreakdown, totalDmgTaken
+		end
+	end,
 }
 
 local function calcConvertedDamage(activeSkill, output, cfg, damageType)
@@ -180,6 +212,11 @@ end
 
 -- Calculate min/max damage for the given damage type
 local function calcDamage(activeSkill, output, cfg, breakdown, damageType, typeFlags, convDst)
+	-- Unscalable hits use the skill's own damage range before enemy mitigation
+	local skillData = activeSkill.skillData
+	if skillData.unscalableDamage then
+		return skillData[damageType.."Min"] or 0, skillData[damageType.."Max"] or 0
+	end
 	local skillModList = activeSkill.skillModList
 
 	typeFlags = bor(typeFlags, dmgTypeFlags.flags[damageType])
@@ -394,7 +431,7 @@ local function calcCrossbowAmmoStats(actor, activeSkill)
 				end
 			end
 			local ammoSkillStats = {
-				cost = skill.activeEffect.grantedEffectLevel.cost,
+				cost = skill.activeEffect.grantedEffectLevel.cost or activeSkill.activeEffect.grantedEffectLevel.cost,
 				boltCount = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "CrossbowBoltCount"),
 				reloadTime = calcCrossbowReloadTime(actor.weaponData1,  activeSkill)
 			}
@@ -454,7 +491,7 @@ local function calcBuffExpirationMult(actorDB, cfg)
 end
 
 function calcSkillDuration(skillModList, skillCfg, skillData, env, enemyDB)
-	local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "PrimaryDuration", "DamagingAilmentDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+	local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "PrimaryDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 	durationMod = m_max(durationMod, 0)
 	local durationBase = (skillData.duration or 0) + skillModList:Sum("BASE", skillCfg, "Duration", "PrimaryDuration")
 	local duration = durationBase * durationMod
@@ -477,6 +514,33 @@ local function calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonN
 		return 0
 	end
 	return cannotElePenIgnore and resist or calcPenResist(resist, minPen, pen)
+end
+
+function calcs.rollHit(low, high, output, warcry, crit, lucky, unscalable)
+	local mult = output.ScaledDamageEffect * output.FistOfWarDamageEffect * output.AncestralCallDamageEffect * output.AncestralEmpowermentDamageEffect * output.AncestralEmpowermentCombinedDamageEffect * warcry
+	if not unscalable then
+		local scale = crit and mult * output.CritMultiplier or mult
+		low, high = low * scale, high * scale
+	end
+	local normalAvg = low / 2 + high / 2
+	local luckyAvg = low / 3 + 2 * high / 3
+	return low, high, normalAvg * (1 - lucky) + luckyAvg * lucky, mult
+end
+
+function calcs.mitigateHit(low, high, avg, takenInc, takenMore, resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes, usesResistance, invertChance)
+	local effMult = (1 + takenInc / 100) * takenMore
+	local effectiveResist = resist
+	local normalHitResist = calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
+	local invertedHitResist = calcHitResist(-resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
+	if usesResistance then
+		if invertChance > 0 then
+			effectiveResist = normalHitResist * (1 - invertChance) + invertedHitResist * invertChance
+		else
+			effectiveResist = normalHitResist
+		end
+		effMult = effMult * (1 - effectiveResist / 100)
+	end
+	return low * effMult, high * effMult, avg * effMult, effMult, effectiveResist, normalHitResist, invertedHitResist
 end
 
 -- Generic multi-instance effective roll helpers (reusable for leech, ailments, etc.)
@@ -612,6 +676,61 @@ local function getDmgTypeLeechPercent(resource, dmgType, skillModList, cfg, enem
 	return leech or 0
 end
 
+function calcs.addLeech(output, passTag, dmgType, allDmgActualAvg, dmgTypeAvg, dmgTypeMin, dmgTypeMax)
+	-- Subtract / Add this damage type's variable range only (assume other elements stay same)
+	local allDmgAssumedMin = allDmgActualAvg - (dmgTypeAvg - dmgTypeMin)
+	local allDmgAssumedMax = allDmgActualAvg + (dmgTypeMax - dmgTypeAvg)
+
+	-- Calculate ratio of total damage
+	local dmgTypeRatioAvg = dmgTypeAvg / allDmgActualAvg
+	local dmgTypeRatioMin = (allDmgAssumedMin > 0) and (dmgTypeMin / allDmgAssumedMin) or 0 -- protect against div by 0
+	local dmgTypeRatioMax = dmgTypeMax / allDmgAssumedMax
+
+	-- Apply ratio to capped damage (leech damage cap exists as of patch 0.5)
+	local leechableAvg = m_min(data.misc.LeechDmgCap, allDmgActualAvg) * dmgTypeRatioAvg
+	local leechableMin = m_min(data.misc.LeechDmgCap, allDmgAssumedMin) * dmgTypeRatioMin
+	local leechableMax = m_min(data.misc.LeechDmgCap, allDmgAssumedMax) * dmgTypeRatioMax
+
+	-- add resource-specific output values for each pass
+	for _, res in ipairs(baseResourceList) do
+		local leechPercent = (output[res .. "LeechFrom" .. dmgType] or 0) / 100
+		if leechPercent > 0 then
+			output[res .. "LeechAmount" .. passTag .. "Avg"] = output[res .. "LeechAmount" .. passTag .. "Avg"] + leechableAvg * leechPercent
+			output[res .. "LeechAmount" .. passTag .. "Min"] = output[res .. "LeechAmount" .. passTag .. "Min"] + leechableMin * leechPercent
+			output[res .. "LeechAmount" .. passTag .. "Max"] = output[res .. "LeechAmount" .. passTag .. "Max"] + leechableMax * leechPercent
+		end
+	end
+	return leechableMin, leechableMax, dmgTypeRatioMin, dmgTypeRatioMax
+end
+
+-- Leech conversion can copy an existing modifier to another damage type.
+-- With no source in either hierarchy there is nothing to copy or scale.
+local leechNames = {}
+for _, res in ipairs(baseResourceList) do
+	leechNames["Damage"..res.."Leech"] = true
+	leechNames["SelfDamage"..res.."Leech"] = true
+	leechNames["ElementalDamage"..res.."Leech"] = true
+	for _, name in ipairs(dmgTypeList) do
+		leechNames[name.."Damage"..res.."Leech"] = true
+	end
+end
+
+local function hasLeechSource(store)
+	while store do
+		if store.mods then
+			for name in pairs(leechNames) do
+				if store.mods[name] then return true end
+			end
+		else
+			for _, mod in ipairs(store) do
+				if leechNames[mod.name] then return true end
+			end
+		end
+		store = store.parent
+	end
+	return false
+end
+
 --- Calculates leech amount for highest active instance per a hand/skill,
 --- accounts for damage variance and crit share.
 ---@param handOutput table output table (globalOutput, output.MainHand, or output.OffHand)
@@ -661,6 +780,174 @@ local function calcPooledDualWieldLeech(mhOutput, ohOutput, res, mhInstances, oh
 		pooledInstances
 	)
 	return pooledAmount
+end
+
+function calcs.buildDamageConversion(activeSkill, skillModList, skillCfg)
+	activeSkill.conversionTable = wipeTable(activeSkill.conversionTable)
+	activeSkill.gainTable = wipeTable(activeSkill.gainTable)
+
+	-- Initialize conversion tables
+	for _, type in ipairs(dmgTypeList) do
+		activeSkill.conversionTable[type] = {}
+		activeSkill.gainTable[type] = {}
+		for _, otherType in ipairs(dmgTypeList) do
+			activeSkill.conversionTable[type][otherType] = 0
+		end
+	end
+
+	-- First step: Process skill conversion
+	for _, damageType in ipairs(dmgTypeList) do
+		local skillConv, skillTotal = processDamageConversion(skillModList, skillCfg, damageType, true)
+		for toType, amount in pairs(skillConv) do
+			activeSkill.conversionTable[damageType][toType] = amount
+		end
+		activeSkill.conversionTable[damageType].mult = 1 - m_min(skillTotal / 100, 1)
+	end
+
+	-- Second step: Process global conversion and gains
+	for _, damageType in ipairs(dmgTypeList) do
+		local tempConversions = {}
+
+		-- Handle global conversion of unconverted damage first
+		if activeSkill.conversionTable[damageType].mult > 0 then
+			local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, damageType)
+			if globalTotal > 0 then
+				local unconvertedMult = activeSkill.conversionTable[damageType].mult
+				tempConversions[damageType] = {
+					mult = unconvertedMult * (1 - globalTotal / 100),
+					conv = {}
+				}
+				for globalToType, globalAmount in pairs(globalConv) do
+					tempConversions[damageType].conv[globalToType] = unconvertedMult * globalAmount
+				end
+			end
+		end
+
+		-- Process global conversion on skill-converted damage
+		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
+			if amount > 0 and toType ~= "mult" then
+				local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, toType)
+				if globalTotal > 0 then
+					tempConversions[toType] = {
+						base = amount * (1 - globalTotal / 100),
+						conv = {}
+					}
+					for globalToType, globalAmount in pairs(globalConv) do
+						tempConversions[toType].conv[globalToType] = amount * globalAmount
+					end
+				end
+			end
+		end
+
+		-- Apply all conversions simultaneously: set every remaining share first, then add every conversion.
+		-- Doing both in one pass made the result depend on pairs() order: an addition to a type was lost
+		-- when that type's own share was set after it (e.g. a skill's own conversion to Fire plus a global
+		-- conversion to Fire).
+		for _, fromType in ipairs(dmgTypeList) do
+			local data = tempConversions[fromType]
+			if data then
+				if fromType == damageType then
+					activeSkill.conversionTable[damageType].mult = data.mult
+				else
+					activeSkill.conversionTable[damageType][fromType] = data.base
+				end
+			end
+		end
+		for _, fromType in ipairs(dmgTypeList) do
+			local data = tempConversions[fromType]
+			if data then
+				for _, toType in ipairs(dmgTypeList) do
+					if data.conv[toType] then
+						activeSkill.conversionTable[damageType][toType] =
+							(activeSkill.conversionTable[damageType][toType] or 0) + data.conv[toType]
+					end
+				end
+			end
+		end
+
+		-- The game stores each final conversion destination as a whole percent.
+		local convertedTotal = 0
+		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
+			if toType ~= "mult" then
+				local conversion = round(amount * 100)
+				activeSkill.conversionTable[damageType][toType] = conversion / 100
+				convertedTotal = convertedTotal + conversion
+			end
+		end
+		activeSkill.conversionTable[damageType].mult = 1 - m_min(convertedTotal / 100, 1)
+
+	end
+end
+
+function calcs.buildDamageGain(activeSkill, skillModList, skillCfg)
+	for _, damageType in ipairs(dmgTypeList) do
+		activeSkill.gainTable[damageType] = {}
+		for _, toType in ipairs(dmgTypeList) do
+			local globalGain = m_max(skillModList:Sum("BASE", skillCfg, calcs.damageQueries.gain(damageType, toType)), 0)
+			local skillGain = m_max(skillModList:Sum("BASE", skillCfg, calcs.damageQueries.skillGain(damageType, toType)), 0)
+			if skillModList:Flag(skillCfg, "DamageGainIsOnlyCold") and toType ~= "Cold" then
+				activeSkill.gainTable[damageType]["Cold"] = (activeSkill.gainTable[damageType]["Cold"] or 0) + (globalGain + skillGain) / 100
+			else
+				activeSkill.gainTable[damageType][toType] = (activeSkill.gainTable[damageType][toType] or 0) + (globalGain + skillGain) / 100
+			end
+		end
+	end
+end
+
+function calcs.baseHit(skillModList, enemyDB, source, output, activeSkill, skillData, cfg, conversion, gain, breakdown)
+	-- Calculate base hit damage
+	for _, damageType in ipairs(dmgTypeList) do
+		local damageTypeMin = damageType.."Min"
+		local damageTypeMax = damageType.."Max"
+		local baseMultiplier = activeSkill.activeEffect.grantedEffectLevel.baseMultiplier or skillData.baseMultiplier or 1
+		local addedMin = skillModList:Sum("BASE", cfg, damageTypeMin) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMin)
+		local addedMax = skillModList:Sum("BASE", cfg, damageTypeMax) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMax)
+		local addedMult = calcLib.mod(skillModList, cfg, "Added"..damageType.."Damage", "AddedDamage")
+		local baseMin = ((source[damageTypeMin] or 0) + (source[damageType.."BonusMin"] or 0) + (addedMin * addedMult)) * baseMultiplier
+		local baseMax = ((source[damageTypeMax] or 0) + (source[damageType.."BonusMax"] or 0) + (addedMax * addedMult)) * baseMultiplier
+		output[damageTypeMin.."Base"] = baseMin
+		output[damageTypeMax.."Base"] = baseMax
+		if breakdown then
+			breakdown[damageType] = { damageTypes = { } }
+			if baseMin ~= 0 or baseMax ~= 0 then
+				t_insert(breakdown[damageType], "Base damage:")
+				local plus = ""
+				if (source[damageTypeMin] or 0) ~= 0 or (source[damageTypeMax] or 0) ~= 0 then
+					t_insert(breakdown[damageType], s_format("%d to %d ^8(damage from %s)", source[damageTypeMin], source[damageTypeMax], source.type and "weapon" or "skill"))
+				end
+				if addedMin ~= 0 or addedMax ~= 0 then
+					t_insert(breakdown[damageType], s_format("%s%d to %d ^8(added damage)", plus, addedMin, addedMax))
+					if addedMult ~= 1 then
+						t_insert(breakdown[damageType], s_format("x %.2f ^8(added damage multiplier)", addedMult))
+					end
+				end
+				if baseMultiplier ~= 1 then
+					t_insert(breakdown[damageType], s_format("x %.2f ^8(base damage multiplier)", baseMultiplier))
+				end
+			end
+		end
+	end
+end
+
+function calcs.damageRanges(activeSkill, output, cfg)
+	local ranges = {}
+	for i, damageType in ipairs(dmgTypeList) do
+		local damageTypeMin = damageType.."Min"
+		local damageTypeMax = damageType.."Max"
+		local convMult = activeSkill.conversionTable[damageType].mult
+		local convertedMin, convertedMax = calcConvertedDamage(activeSkill, output, cfg, damageType)
+		local gainedMin, gainedMax = calcGainedDamage(activeSkill, output, cfg, damageType)
+		local baseMin = output[damageTypeMin.."Base"]
+		local baseMax = output[damageTypeMax.."Base"]
+		local summedMin = baseMin * convMult + convertedMin + gainedMin
+		local summedMax = baseMax * convMult + convertedMax + gainedMax
+		ranges[i-1] = {
+			convertedMin = convertedMin, convertedMax = convertedMax,
+			gainedMin = gainedMin, gainedMax = gainedMax,
+			summedMin = summedMin, summedMax = summedMax,
+		}
+	end
+	return ranges
 end
 
 -- Performs all offensive calculations
@@ -1227,11 +1514,17 @@ function calcs.offence(env, actor, activeSkill)
 			skillModList:NewMod("Accuracy", "INC", mod.value, mod.source, mod.flags, mod.keywordFlags, unpack(mod))
 		end
 	end
-	if skillModList:Flag(nil, "LightRadiusAppliesToAreaOfEffect") then
-		-- Light Radius conversion from Wreath of Phrecia
-		for i, value in ipairs(skillModList:Tabulate("INC",  { }, "LightRadius")) do
+	local lightRadiusToArea = skillModList:Sum("BASE", skillCfg, "LightRadiusAppliesToAreaOfEffect")
+	local lightRadiusToIgnite = skillModList:Flag(skillCfg, "LightRadiusAppliesToIgniteMagnitude")
+	if lightRadiusToArea ~= 0 or lightRadiusToIgnite then
+		for _, value in ipairs(skillModList:Tabulate("INC", skillCfg, "LightRadius")) do
 			local mod = value.mod
-			skillModList:NewMod("AreaOfEffect", "INC", m_floor(mod.value / 2), mod.source, mod.flags, mod.keywordFlags, unpack(mod))
+			if lightRadiusToArea ~= 0 then
+				skillModList:NewMod("AreaOfEffect", "INC", m_floor(mod.value * lightRadiusToArea / 100), mod.source, mod.flags, mod.keywordFlags, unpack(mod))
+			end
+			if lightRadiusToIgnite then
+				skillModList:NewMod("AilmentMagnitude", "INC", mod.value, mod.source, mod.flags, bor(mod.keywordFlags, KeywordFlag.Ignite), unpack(mod))
+			end
 		end
 	end
 	if skillModList:Flag(nil, "LightRadiusAppliesToDamage") then
@@ -1258,10 +1551,11 @@ function calcs.offence(env, actor, activeSkill)
 		end
 	end
 	if activeSkill.skillTypes[SkillType.Barrageable] and skillModList:Flag(nil, "SequentialProjectiles") and not skillModList:Flag(nil, "OneShotProj") and not skillModList:Flag(nil, "NoAdditionalProjectiles") and not skillModList:Flag(nil, "TriggeredBySnipe") then
-		-- Applies DPS multiplier based on projectile count
-		if skillModList:Sum("BASE", skillCfg, "BarrageRepeats") > 0 then
-			local dpsMulti = (1 + skillModList:Sum("BASE", skillCfg, "BarrageRepeats")) * (calcLib.mod(skillModList, skillCfg, "BarrageRepeatDamage"))
-			skillModList:NewMod("DPS", "MORE", dpsMulti, "Barrage Repeats")
+		local barrageRepeats = skillModList:Sum("BASE", skillCfg, "BarrageRepeats")
+		if barrageRepeats > 0 then
+			-- The original attack is already included at full damage.
+			local repeatDamage = calcLib.mod(skillModList, skillCfg, "BarrageRepeatDamage")
+			skillModList:NewMod("DPS", "MORE", barrageRepeats * repeatDamage * 100, "Barrage Repeats")
 		else
 			local additionalProjectiles = (skillModList:Sum("BASE", skillCfg, "ProjectileCount") + 2 * skillModList:Sum("BASE", skillCfg, "TwoAdditionalProjectilesChance") / 100 + skillModList:Sum("BASE", skillCfg, "SurpassingProjectileChance") / 100 - 1) * skillModList:More(skillCfg, "ProjectileCount")
 			if additionalProjectiles > 0 then
@@ -1419,7 +1713,9 @@ function calcs.offence(env, actor, activeSkill)
 	-- Calculate ammo stats for bolt skills
 	if activeSkill.skillTypes[SkillType.CrossbowSkill] and not (activeSkill.skillTypes[SkillType.Grenade] or activeSkill.skillTypes[SkillType.CrossbowAmmoSkill]) then
 		local ammoStats = calcCrossbowAmmoStats(actor, activeSkill)
-		activeSkill.activeEffect.grantedEffectLevel.cost = ammoStats.cost -- inherit base mana cost
+		if ammoStats.cost and ammoStats.cost ~= activeSkill.activeEffect.grantedEffectLevel.cost then
+			activeSkill.activeEffect.grantedEffectLevel.cost = ammoStats.cost -- inherit base mana cost
+		end
 		skillData.boltCount = ammoStats.boltCount
 		skillData.reloadTime = ammoStats.reloadTime
 	end
@@ -1592,7 +1888,8 @@ function calcs.offence(env, actor, activeSkill)
 			skillModList:NewMod("Damage", "MORE", 100, "Far Shot", bor(ModFlag.Attack, ModFlag.Projectile), { type = "DistanceRamp", ramp = {{10, -0.2}, {25, 0}, {70, 0.6}} })
 		end
 		if skillModList:Flag(skillCfg, "NoAdditionalProjectiles") then
-			output.ProjectileCount = 1
+			-- The base stat is stored relative to the default projectile.
+			output.ProjectileCount = 1 + (skillData.fixedProjectileCount and skillData.extraBaseProjectiles or 0)
 		else
 			local projBase = skillModList:Sum("BASE", skillCfg, "ProjectileCount") + 2 * skillModList:Sum("BASE", skillCfg, "TwoAdditionalProjectilesChance") / 100 + skillModList:Sum("BASE", skillCfg, "SurpassingProjectileChance") / 100
 			local projMore = skillModList:More(skillCfg, "ProjectileCount")
@@ -1792,7 +2089,7 @@ function calcs.offence(env, actor, activeSkill)
 		end
 	end
 	if skillModList:Flag(skillCfg, "CanCreateHazards") then
-		output.HazardRearmChance = m_min(skillModList:Sum("BASE", skillCfg, "HazardRearmChance"), 100)
+		output.HazardRearmChance = skillModList:Sum("BASE", skillCfg, "HazardRearmChance")
 		skillModList:NewMod("DPS", "MORE", output.HazardRearmChance, "Chance To Rearm")
 		if breakdown then
 			output.HazardRearmChance = skillModList:Sum("BASE", skillCfg, "HazardRearmChance")
@@ -2148,10 +2445,10 @@ function calcs.offence(env, actor, activeSkill)
 		debuffDurationMult = 1 / m_max(data.misc.BuffExpirationSlowCap, calcLib.mod(enemyDB, skillCfg, "BuffExpireFaster"))
 	end
 	do
-		output.DurationMod = calcLib.mod(skillModList, skillCfg, "Duration", "PrimaryDuration", "DamagingAilmentDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+		output.DurationMod = calcLib.mod(skillModList, skillCfg, "Duration", "PrimaryDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 		output.DurationMod = m_max(output.DurationMod, 0)
 		if breakdown then
-			breakdown.DurationMod = breakdown.mod(skillModList, skillCfg, "Duration", "PrimaryDuration", "DamagingAilmentDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+			breakdown.DurationMod = breakdown.mod(skillModList, skillCfg, "Duration", "PrimaryDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 			if breakdown.DurationMod and skillData.durationSecondary then
 				t_insert(breakdown.DurationMod, 1, "Primary duration:")
 			end
@@ -2179,7 +2476,7 @@ function calcs.offence(env, actor, activeSkill)
 		end
 		durationBase = (skillData.durationSecondary or 0) + skillModList:Sum("BASE", skillCfg, "Duration", "SecondaryDuration")
 		if durationBase > 0 then
-			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "SecondaryDuration", "DamagingAilmentDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "SecondaryDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 			durationMod = m_max(durationMod, 0)
 			output.DurationSecondary = durationBase * durationMod
 			if skillData.debuffSecondary then
@@ -2187,7 +2484,7 @@ function calcs.offence(env, actor, activeSkill)
 			end
 			output.DurationSecondary = m_ceil(output.DurationSecondary * data.misc.ServerTickRate) / data.misc.ServerTickRate
 			if breakdown and output.DurationSecondary ~= durationBase then
-				breakdown.SecondaryDurationMod = breakdown.mod(skillModList, skillCfg, "Duration", "SecondaryDuration", "DamagingAilmentDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+				breakdown.SecondaryDurationMod = breakdown.mod(skillModList, skillCfg, "Duration", "SecondaryDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 				if breakdown.SecondaryDurationMod then
 					t_insert(breakdown.SecondaryDurationMod, 1, "Secondary duration:")
 				end
@@ -2206,7 +2503,7 @@ function calcs.offence(env, actor, activeSkill)
 		end
 		durationBase = (skillData.durationTertiary or 0) + skillModList:Sum("BASE", skillCfg, "Duration", "TertiaryDuration")
 		if durationBase > 0 then
-			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "TertiaryDuration", "DamagingAilmentDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "TertiaryDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 			durationMod = m_max(durationMod, 0)
 			output.DurationTertiary = durationBase * durationMod
 			if skillData.debuffTertiary then
@@ -2214,7 +2511,7 @@ function calcs.offence(env, actor, activeSkill)
 			end
 			output.DurationTertiary = m_ceil(output.DurationTertiary * data.misc.ServerTickRate) / data.misc.ServerTickRate
 			if breakdown and output.DurationTertiary ~= durationBase then
-				breakdown.TertiaryDurationMod = breakdown.mod(skillModList, skillCfg, "Duration", "TertiaryDuration", "DamagingAilmentDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+				breakdown.TertiaryDurationMod = breakdown.mod(skillModList, skillCfg, "Duration", "TertiaryDuration", skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 				if breakdown.TertiaryDurationMod then
 					t_insert(breakdown.TertiaryDurationMod, 1, "Tertiary duration:")
 				end
@@ -2233,7 +2530,7 @@ function calcs.offence(env, actor, activeSkill)
 		end
 		durationBase = (skillData.auraDuration or 0)
 		if durationBase > 0 then
-			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "DamagingAilmentDuration")
+			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration")
 			durationMod = m_max(durationMod, 0)
 			output.AuraDuration = durationBase * durationMod
 			output.AuraDuration = m_ceil(output.AuraDuration * data.misc.ServerTickRate) / data.misc.ServerTickRate
@@ -2248,7 +2545,7 @@ function calcs.offence(env, actor, activeSkill)
 		end
 		durationBase = (skillData.reserveDuration or 0)
 		if durationBase > 0 then
-			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration", "DamagingAilmentDuration")
+			local durationMod = calcLib.mod(skillModList, skillCfg, "Duration")
 			durationMod = m_max(durationMod, 0)
 			output.ReserveDuration = durationBase * durationMod
 			output.ReserveDuration = m_ceil(output.ReserveDuration * data.misc.ServerTickRate) / data.misc.ServerTickRate
@@ -2263,7 +2560,7 @@ function calcs.offence(env, actor, activeSkill)
 		end
 		durationBase = (skillData.soulPreventionDuration or 0)
 		if durationBase > 0 then
-			local durationMod = calcLib.mod(skillModList, skillCfg, "SoulGainPreventionDuration", skillData.skillEffectAppliesToSoulGainPrevention and "Duration" or "DamagingAilmentDuration" or nil, skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
+			local durationMod = calcLib.mod(skillModList, skillCfg, "SoulGainPreventionDuration", skillData.skillEffectAppliesToSoulGainPrevention and "Duration" or nil, skillData.mineDurationAppliesToSkill and "MineDuration" or nil)
 			durationMod = m_max(durationMod, 0)
 			output.SoulGainPreventionDuration = durationBase * durationMod
 			output.SoulGainPreventionDuration = m_max(m_ceil(output.SoulGainPreventionDuration * data.misc.ServerTickRate), 1) / data.misc.ServerTickRate
@@ -2339,6 +2636,41 @@ function calcs.offence(env, actor, activeSkill)
 				total = s_format("= %.2fs", output.DetonationTime),
 			})
 		end
+		-- Limit on the active patches that each detonate once (e.g. Earthquake's Jagged Ground), "+X to Limit" included
+		if skillData.hitRateLimitedByDetonation then
+			local baseLimit = skillModList:Sum("BASE", skillCfg, "ActiveEarthquakeLimit")
+			local additionalLimit = skillModList:Sum("BASE", skillCfg, "SkillLimit")
+			output.ActiveEarthquakeLimit = m_floor(baseLimit + additionalLimit)
+			if breakdown then
+				breakdown.ActiveEarthquakeLimit = {
+					s_format("%g ^8(base limit)", baseLimit),
+					s_format("+ %g ^8(additional limit)", additionalLimit),
+					s_format("= %d", output.ActiveEarthquakeLimit),
+				}
+			end
+		end
+	end
+
+	if skillModList:Sum("BASE", skillCfg, "CorruptedBlood") > 0 then
+		const base = skillModList:Sum("BASE", skillCfg, "CorruptedBlood")
+		const inc, more = calcLib.mods(skillModList, skillCfg, "CorruptedBlood")
+		output.CorruptedBlood = base * inc * more
+		const multiplyByPower = skillModList:Flag(skillCfg, "CorruptedBloodMultiplyByMonsterPower")
+		local monsterPower
+		if multiplyByPower then
+			monsterPower = skillModList:Override(skillCfg, "MonsterPower") or skillModList:Sum("BASE", skillCfg, "MonsterPower")
+			output.CorruptedBlood *= monsterPower
+		end
+		if breakdown then
+			breakdown.CorruptedBlood = { }
+			breakdown.multiChain(breakdown.CorruptedBlood, {
+				base = { "%.2f ^8(base)", base },
+				{ "%.2f ^8(increased/reduced corrupted blood)", inc },
+				{ "%.2f ^8(more/less corrupted blood)", more },
+				{ "%d ^8(multiplied by monster power)", monsterPower },
+				total = s_format("= %.2f", output.CorruptedBlood),
+			})
+		end
 	end
 
 	-- Calculate costs (may be slightly off due to rounding differences)
@@ -2364,7 +2696,9 @@ function calcs.offence(env, actor, activeSkill)
 		["ESPercentPerMinute"] = { type = "ES", upfront = false, percent = true, text = "ES/s", baseCost = 0, totalCost = 0, baseCostNoMult = 0, finalBaseCost = 0 },
 	}
 
-	if not skillModList:Flag(skillCfg, "HasNoCost") then
+	-- Skills without a base cost have no cost, so added costs (e.g. Archmage) don't apply. A base cost of 0 is still a cost.
+	local baseCosts = activeSkill.activeEffect.grantedEffectLevel.cost
+	if not skillModList:Flag(skillCfg, "HasNoCost") and baseCosts and next(baseCosts) then
 		--Support cost multipliers are calculated first and rounded down after 4 digits
 		local mult = floor(skillModList:More(skillCfg, "SupportManaMultiplier"), 4)
 		-- First pass to calculate base costs. Used for cost conversion (e.g. Petrified Blood)
@@ -2590,92 +2924,19 @@ function calcs.offence(env, actor, activeSkill)
 	-- Cache global damage disabling flags
 	local canDealDamageOverTime = not skillModList:Flag(skillCfg, "DealNoDamageOverTime")
 	local canDeal = { }
+	local damageDisableMods = breakdown and { }
 	for _, damageType in ipairs(dmgTypeList) do
 		canDeal[damageType] = not skillModList:Flag(skillCfg, "DealNo"..damageType, "DealNoDamage")
+		if damageDisableMods and not canDeal[damageType] then
+			damageDisableMods[damageType] = skillModList:Tabulate("FLAG", skillCfg, "DealNo"..damageType, "DealNoDamage")
+		end
 	end
 
 	-- Calculate damage conversion percentages
-	activeSkill.conversionTable = wipeTable(activeSkill.conversionTable)
-	activeSkill.gainTable = wipeTable(activeSkill.gainTable)
-
-	-- Initialize conversion tables
-	for _, type in ipairs(dmgTypeList) do
-		activeSkill.conversionTable[type] = {}
-		activeSkill.gainTable[type] = {}
-		for _, otherType in ipairs(dmgTypeList) do
-			activeSkill.conversionTable[type][otherType] = 0
-		end
-	end
-
-	-- First step: Process skill conversion
-	for _, damageType in ipairs(dmgTypeList) do
-		local skillConv, skillTotal = processDamageConversion(skillModList, skillCfg, damageType, true)
-		for toType, amount in pairs(skillConv) do
-			activeSkill.conversionTable[damageType][toType] = amount
-		end
-		activeSkill.conversionTable[damageType].mult = 1 - m_min(skillTotal / 100, 1)
-	end
-
-	-- Second step: Process global conversion and gains
-	for _, damageType in ipairs(dmgTypeList) do
-		local tempConversions = {}
-
-		-- Handle global conversion of unconverted damage first
-		if activeSkill.conversionTable[damageType].mult > 0 then
-			local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, damageType)
-			if globalTotal > 0 then
-				local unconvertedMult = activeSkill.conversionTable[damageType].mult
-				tempConversions[damageType] = {
-					mult = unconvertedMult * (1 - globalTotal / 100),
-					conv = {}
-				}
-				for globalToType, globalAmount in pairs(globalConv) do
-					tempConversions[damageType].conv[globalToType] = unconvertedMult * globalAmount
-				end
-			end
-		end
-
-		-- Process global conversion on skill-converted damage
-		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
-			if amount > 0 and toType ~= "mult" then
-				local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, toType)
-				if globalTotal > 0 then
-					tempConversions[toType] = {
-						base = amount * (1 - globalTotal / 100),
-						conv = {}
-					}
-					for globalToType, globalAmount in pairs(globalConv) do
-						tempConversions[toType].conv[globalToType] = amount * globalAmount
-					end
-				end
-			end
-		end
-
-		-- Apply all conversions simultaneously
-		for fromType, data in pairs(tempConversions) do
-			if fromType == damageType then
-				activeSkill.conversionTable[damageType].mult = data.mult
-			else
-				activeSkill.conversionTable[damageType][fromType] = data.base
-			end
-			for toType, amount in pairs(data.conv) do
-				activeSkill.conversionTable[damageType][toType] =
-					(activeSkill.conversionTable[damageType][toType] or 0) + amount
-			end
-		end
-
-		-- The game stores each final conversion destination as a whole percent.
-		local convertedTotal = 0
-		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
-			if toType ~= "mult" then
-				local conversion = round(amount * 100)
-				activeSkill.conversionTable[damageType][toType] = conversion / 100
-				convertedTotal = convertedTotal + conversion
-			end
-		end
-		activeSkill.conversionTable[damageType].mult = 1 - m_min(convertedTotal / 100, 1)
-
-	end
+	-- Native calculations return packed buffers for this invocation. Lua uses
+	-- the tables on activeSkill and ignores the trailing damageRanges arguments.
+	local packedOnly = calcs.nativeWorker and env.mode == "CALCULATOR" and not breakdown
+	local packedConversion = calcs.buildDamageConversion(activeSkill, skillModList, skillCfg, packedOnly)
 
 	-- Configure damage passes
 	local passList = { }
@@ -2689,10 +2950,13 @@ function calcs.offence(env, actor, activeSkill)
 				breakdown.MainHand = LoadModule(calcs.breakdownModule)(skillModList, output.MainHand)
 			end
 			activeSkill.weapon1Cfg.skillStats = output.MainHand
-			local source = copyTable(actor.weaponData1)
-			-- Unarmed override for Concoction skills
-			if skillFlags.unarmed then
+			local source
+			if skillFlags.replaceUnarmed then
+				source = { AttackRate = 1000 / skillData.attackTime }
+			elseif skillFlags.unarmed then
 				source = copyTable(data.unarmedWeaponData[env.classId])
+			else
+				source = copyTable(actor.weaponData1)
 			end
 			if source.FacebreakerItemDamage and activeSkill.activeEffect.grantedEffect.weaponTypes and activeSkill.activeEffect.grantedEffect.weaponTypes["One Hand Mace"] then
 				for _, damageType in ipairs(dmgTypeList) do
@@ -2720,7 +2984,6 @@ function calcs.offence(env, actor, activeSkill)
 			end
 			activeSkill.weapon2Cfg.skillStats = output.OffHand
 			local source = copyTable(actor.weaponData2)
-			-- Unarmed override for Concoction skills
 			if skillFlags.unarmed then
 				source = copyTable(data.unarmedWeaponData[env.classId])
 			end
@@ -2763,7 +3026,7 @@ function calcs.offence(env, actor, activeSkill)
 		})
 	end
 
-	local function combineStat(stat, mode, ...)
+	local function combineStat(stat, mode, weightStat)
 		-- Combine stats from Main Hand and Off Hand according to the mode
 		if mode == "OR" or not skillFlags.bothWeaponAttack then
 			output[stat] = output.MainHand[stat] or output.OffHand[stat]
@@ -2785,8 +3048,8 @@ function calcs.offence(env, actor, activeSkill)
 			end
 		elseif mode == "CHANCE" then
 			if output.MainHand[stat] and output.OffHand[stat] then
-				local mainChance = output.MainHand[...] * output.MainHand.HitChance
-				local offChance = output.OffHand[...] * output.OffHand.HitChance
+				local mainChance = output.MainHand[weightStat] * output.MainHand.HitChance
+				local offChance = output.OffHand[weightStat] * output.OffHand.HitChance
 				local mainPortion = mainChance / (mainChance + offChance)
 				local offPortion = offChance / (mainChance + offChance)
 				output[stat] = output.MainHand[stat] * mainPortion + output.OffHand[stat] * offPortion
@@ -2811,14 +3074,9 @@ function calcs.offence(env, actor, activeSkill)
 			end
 		elseif mode == "CHANCE_AILMENT" then
 			if output.MainHand[stat] and output.OffHand[stat] then
-				local mainChance = output.MainHand[...] * output.MainHand.HitChance
-				local offChance = output.OffHand[...] * output.OffHand.HitChance
-				local mainPortion = mainChance / (mainChance + offChance)
-				local offPortion = offChance / (mainChance + offChance)
 				local maxInstance = m_max(output.MainHand[stat], output.OffHand[stat])
 				local minInstance = m_min(output.MainHand[stat], output.OffHand[stat])
-				local stackName = stat:gsub("DPS","") .. "Stacks"
-				local maxInstanceStacks = m_min(1, (globalOutput[stackName] or 1) / (globalOutput[stackName.."Max"] or 1))
+				local maxInstanceStacks = m_min(1, (globalOutput[weightStat] or 1) / (globalOutput[weightStat.."Max"] or 1))
 				output[stat] = maxInstance * maxInstanceStacks + minInstance * (1 - maxInstanceStacks)
 				if breakdown then
 					if not breakdown[stat] then breakdown[stat] = { } end
@@ -2863,12 +3121,6 @@ function calcs.offence(env, actor, activeSkill)
 		local output = pass.output
 		local cfg = pass.cfg
 		local breakdown = pass.breakdown
-
-		if skillData.averageBurstHits then
-			output.AverageBurstHits = skillData.averageBurstHits
-		elseif output.Repeats and output.Repeats > 1 then
-			output.AverageBurstHits = output.Repeats
-		end
 
 		-- Calculate hit chance
 		local base = skillModList:Sum("BASE", cfg, "Accuracy")
@@ -3038,14 +3290,16 @@ function calcs.offence(env, actor, activeSkill)
 		else
 			local baseTime
 			if isAttack then
-				if skillData.attackSpeedMultiplier and source.AttackRate then
-					source.AttackRate = source.AttackRate * (1 + skillData.attackSpeedMultiplier / 100)
+				-- The game feeds the gem's attack speed multiplier into active_skill_attack_speed_+%_final, so the two add
+				local attackSpeedMultiplier = (skillData.attackSpeedMultiplier or 0) + (skillData.attackSpeedFinal or 0)
+				if attackSpeedMultiplier ~= 0 and source.AttackRate then
+					source.AttackRate = source.AttackRate * (1 + attackSpeedMultiplier / 100)
 				end
 				-- Some skills add a flat amount to the weapon's base attack time; the skill's attack speed multiplier applies to the total
-				local additionalAttackTime = (skillData.additionalAttackTime or 0) / (1 + (skillData.attackSpeedMultiplier or 0) / 100)
+				local additionalAttackTime = (skillData.additionalAttackTime or 0) / (1 + attackSpeedMultiplier / 100)
 				if skillData.castTimeOverridesAttackTime then
 					-- Skill is overriding weapon attack speed
-					baseTime = activeSkill.activeEffect.grantedEffect.castTime / (1 + (source.AttackSpeedInc or 0) / 100)
+					baseTime = skillData.castTimeOverride or activeSkill.activeEffect.grantedEffect.castTime / (1 + (source.AttackSpeedInc or 0) / 100)
 				elseif calcLib.mod(skillModList, skillCfg, "SkillAttackTime") > 0 then
 					baseTime = (1 / ( source.AttackRate or 1 ) + additionalAttackTime + skillModList:Sum("BASE", cfg, "Speed")) * calcLib.mod(skillModList, skillCfg, "SkillAttackTime")
 				else
@@ -3060,7 +3314,7 @@ function calcs.offence(env, actor, activeSkill)
 			--Calculates the max number of trauma stacks you can sustain
 			if skillModList:Flag(nil, "HasTrauma") then
 				local effectiveAttackRateCap = data.misc.ServerTickRate * output.Repeats
-				local duration = skillModList:Sum("BASE", cfg, "TraumaDuration") * calcLib.mod(skillModList, skillCfg, "Duration", "DamagingAilmentDuration")
+				local duration = skillModList:Sum("BASE", cfg, "TraumaDuration") * calcLib.mod(skillModList, skillCfg, "Duration")
 				local traumaPerAttack = 1 + m_min(skillModList:Sum("BASE", cfg, "ExtraTrauma"), 100) / 100
 				local incAttackSpeedPerTrauma = skillModList:Sum("INC", skillCfg, "SpeedPerTrauma")
 				-- compute trauma using an exact form.
@@ -3177,7 +3431,7 @@ function calcs.offence(env, actor, activeSkill)
 					output.Speed = m_min(output.Speed, 1 / output.Cooldown * output.Repeats)
 				end
 			end
-			if output.Cooldown and skillFlags.selfCast or skillData.maxHitRatePerEnemy or skillData.hitTimeOverride then
+			if output.Cooldown and skillFlags.selfCast or skillData.maxHitRatePerEnemy or skillData.hitTimeOverride or skillData.hitRateLimitedByDetonation then
 				skillFlags.notAverage = true
 				skillFlags.showAverage = false
 				skillData.showAverage = false
@@ -3205,11 +3459,11 @@ function calcs.offence(env, actor, activeSkill)
 				output.EffectiveReloadTime = output.ReloadTime * (1 - output.ChanceToReloadInstantly / 100)
 				output.Speed = (output.ChanceToNotConsumeAmmo >= 100) and output.FiringRate or (1 / ((output.TotalFiringTime + output.EffectiveReloadTime) / (output.EffectiveBoltCount)))
 
-				-- Average bolts reloaded past six second for purposes of calculating Fresh Clip support damage bonus
-				local boltsReloadedPastSixSeconds = skillModList:Override({ source = "Config"}, "Multiplier:BoltsReloadedPastSixSeconds") or (output.ChanceToNotConsumeAmmo > 100) and 0 or (output.BoltCount * 6 / (output.TotalFiringTime + output.EffectiveReloadTime)) -- assume 0 bolts reloaded when none are consumed
-				local boltsReloadedPastEightSeconds = skillModList:Override({ source = "Config"}, "Multiplier:BoltsReloadedPastEightSeconds") or (output.ChanceToNotConsumeAmmo > 100) and 0 or (output.BoltCount * 8 / (output.TotalFiringTime + output.EffectiveReloadTime)) -- assume 0 bolts reloaded when none are consumed
-				if boltsReloadedPastSixSeconds > 0 then
-					skillModList:ReplaceMod("Multiplier:BoltsReloadedPastSixSeconds", "BASE", boltsReloadedPastSixSeconds, activeSkill.activeEffect.grantedEffect.name)
+				-- Average bolts reloaded past 4/8 second windows for purposes of calculating Fresh/Rapid Clip support damage bonus
+				local boltsReloadedPastFourSeconds = skillModList:Override({ source = "Config"}, "Multiplier:BoltsReloadedPastFourSeconds") or (output.ChanceToNotConsumeAmmo >= 100) and 0 or (output.BoltCount * 4 / (output.TotalFiringTime + output.EffectiveReloadTime)) -- assume 0 bolts reloaded when none are consumed
+				local boltsReloadedPastEightSeconds = skillModList:Override({ source = "Config"}, "Multiplier:BoltsReloadedPastEightSeconds") or (output.ChanceToNotConsumeAmmo >= 100) and 0 or (output.BoltCount * 8 / (output.TotalFiringTime + output.EffectiveReloadTime)) -- assume 0 bolts reloaded when none are consumed
+				if boltsReloadedPastFourSeconds > 0 then
+					skillModList:ReplaceMod("Multiplier:BoltsReloadedPastFourSeconds", "BASE", boltsReloadedPastFourSeconds, activeSkill.activeEffect.grantedEffect.name)
 				end
 				if boltsReloadedPastEightSeconds > 0 then
 					skillModList:ReplaceMod("Multiplier:BoltsReloadedPastEightSeconds", "BASE", boltsReloadedPastEightSeconds, activeSkill.activeEffect.grantedEffect.name)
@@ -3299,6 +3553,19 @@ function calcs.offence(env, actor, activeSkill)
 			end
 
 		end
+		if output.PlagueBearerStored then
+			local useRate = output.Speed
+			local chargeRate = output.PlagueBearerChargeTime and 1 / output.PlagueBearerChargeTime or 0
+			output.Speed = m_min(useRate, chargeRate)
+			output.Time = output.Speed > 0 and 1 / output.Speed or 0
+			if breakdown then
+				breakdown.Speed = {
+					s_format("%.3f ^8(maximum uses per second)", useRate),
+					s_format("%.3f ^8(full charges per second)", chargeRate),
+					s_format("= %.3f ^8(full releases per second, limited by the lower rate)", output.Speed),
+				}
+			end
+		end
 		if skillData.hitTimeOverride and not skillData.triggeredOnDeath or skillData.maxHitRatePerEnemy then
 			--checks if skill has a max hit rate per enemy and adjust hitTimeOverride
 			if skillData.maxHitRatePerEnemy and not skillData.hitTimeOverride then
@@ -3312,6 +3579,11 @@ function calcs.offence(env, actor, activeSkill)
 			if skillFlags.brand and not skillModList:Flag(nil, "UnlimitedBrandDuration") then
 				output.BrandTicks = m_floor(output.Duration * output.HitSpeed)
 			end
+		elseif skillData.hitRateLimitedByDetonation and output.Time and (globalOutput.DetonationTime or 0) > 0 and (globalOutput.ActiveEarthquakeLimit or 0) > 0 and not skillData.triggeredOnDeath then
+			-- Each use creates a patch that hits once when it detonates, and none while the limit of patches is reached
+			-- (e.g. Earthquake's Aftershock), so the hit rate is capped at limit / detonation time
+			output.HitTime = m_max(output.Time, globalOutput.DetonationTime / globalOutput.ActiveEarthquakeLimit)
+			output.HitSpeed = 1 / output.HitTime
 		elseif skillData.hitTimeMultiplier and output.Time and not skillData.triggeredOnDeath then
 			output.HitTime = output.Time * skillData.hitTimeMultiplier
 			if skillFlags.channelRelease and skillData.minChannelTime then
@@ -3417,6 +3689,10 @@ function calcs.offence(env, actor, activeSkill)
 		if skillData.hitTimeOverride and not skillData.triggeredOnDeath then
 			output.HitTime = skillData.hitTimeOverride
 			output.HitSpeed = 1 / output.HitTime
+		elseif skillData.hitRateLimitedByDetonation and output.Time and (output.DetonationTime or 0) > 0 and (output.ActiveEarthquakeLimit or 0) > 0 and not skillData.triggeredOnDeath then
+			-- Recompute from the combined attack time of both weapons when dual wielding
+			output.HitTime = m_max(output.Time, output.DetonationTime / output.ActiveEarthquakeLimit)
+			output.HitSpeed = 1 / output.HitTime
 		elseif skillData.timeOverride and not skillData.triggeredOnDeath then
 			output.Time = skillData.timeOverride
 		elseif skillData.hitTimeMultiplier and output.Time and not skillData.triggeredOnDeath then
@@ -3451,6 +3727,13 @@ function calcs.offence(env, actor, activeSkill)
 		if skillData.hitTimeOverride and not skillData.triggeredOnDeath then
 			breakdown.HitSpeed = { }
 			t_insert(breakdown.HitSpeed, s_format("1 / %.2f ^8(hit time override)", output.HitTime))
+			t_insert(breakdown.HitSpeed, s_format("= %.2f", output.HitSpeed))
+		elseif skillData.hitRateLimitedByDetonation and output.HitSpeed and not skillData.triggeredOnDeath then
+			breakdown.HitTime = { }
+			t_insert(breakdown.HitTime, s_format("max(%.3f, %.2fs / %d) ^8max(%s time, detonation time / limit)", output.Time, globalOutput.DetonationTime, globalOutput.ActiveEarthquakeLimit, isAttack and "attack" or "cast"))
+			t_insert(breakdown.HitTime, s_format("= %.3f", output.HitTime))
+			breakdown.HitSpeed = { }
+			t_insert(breakdown.HitSpeed, s_format("1 / %.2f ^8(hit time)", output.HitTime))
 			t_insert(breakdown.HitSpeed, s_format("= %.2f", output.HitSpeed))
 		elseif skillData.hitTimeMultiplier and output.Time and not skillData.triggeredOnDeath then
 			breakdown.HitTime = { }
@@ -4233,7 +4516,16 @@ function calcs.offence(env, actor, activeSkill)
 		output.DoubleDamageEffect = output.DoubleDamageChance / 100
 		output.ScaledDamageEffect = output.ScaledDamageEffect * (1 + output.DoubleDamageEffect + output.TripleDamageEffect)
 
-		output.DpsMultiplier = ( skillData.dpsMultiplier or 1 ) * calcLib.mod(skillModList, skillCfg, "DPS")
+		-- Calculate chance for slam skills to cause an additional aftershock, which repeats the hit
+		-- Chance is not capped: each full 100% is a guaranteed aftershock and the remainder is a chance for one more
+		-- Some slams have a separate stat set for the aftershock (e.g. Earthquake): only that set can cause additional aftershocks
+		output.AftershockEffect = 1
+		if activeSkill.skillTypes[SkillType.Slam] and not skillData.cannotCauseAftershock then
+			output.AftershockChance = skillModList:Sum("BASE", cfg, "AftershockChance")
+			output.AftershockEffect = 1 + output.AftershockChance / 100
+		end
+
+		output.DpsMultiplier = ( skillData.dpsMultiplier or 1 ) * calcLib.mod(skillModList, skillCfg, "DPS") * output.AftershockEffect
 		-- Triggered skills that keep hitting for their duration overlap instead of replacing each other
 		if skillData.triggerOverlapsDuration and skillData.triggerRate and globalOutput.Duration then
 			globalOutput.TriggerOverlaps = skillData.triggerRate * globalOutput.Duration
@@ -4285,78 +4577,24 @@ function calcs.offence(env, actor, activeSkill)
 		--Calculate reservation DPS
 		globalOutput.ReservationDpsMultiplier = 100 / (100 - enemyDB:Sum("BASE", nil, "LifeReservationPercent"))
 
-		for _, damageType in ipairs(dmgTypeList) do
-			activeSkill.gainTable[damageType] = {}
-			for _, toType in ipairs(dmgTypeList) do
-				local globalGain = m_max(skillModList:Sum("BASE", skillCfg,
-					"DamageAs"..toType,
-					"DamageGainAs"..toType,
-					damageType.."DamageAs"..toType,
-					damageType.."DamageGainAs"..toType,
-					isElemental[damageType] and "ElementalDamageAs"..toType or nil,
-					isElemental[damageType] and "ElementalDamageGainAs"..toType or nil,
-					damageType ~= "Chaos" and "NonChaosDamageAs"..toType or nil,
-					damageType ~= "Chaos" and "NonChaosDamageGainAs"..toType or nil), 0)
-				local skillGain = m_max(skillModList:Sum("BASE", skillCfg,
-					"SkillDamageGainAs"..toType,
-					"Skill"..damageType.."DamageGainAs"..toType,
-					isElemental[damageType] and "SkillElementalDamageGainAs"..toType or nil,
-					damageType ~= "Chaos" and "SkillNonChaosDamageGainAs"..toType or nil), 0)
-				if skillModList:Flag(skillCfg, "DamageGainIsOnlyCold") and toType ~= "Cold" then
-					activeSkill.gainTable[damageType]["Cold"] = (activeSkill.gainTable[damageType]["Cold"] or 0) + (globalGain + skillGain) / 100
-				else
-					activeSkill.gainTable[damageType][toType] = (activeSkill.gainTable[damageType][toType] or 0) + (globalGain + skillGain) / 100
-				end
-			end
-		end
+		local packedGain = calcs.buildDamageGain(activeSkill, skillModList, skillCfg, packedOnly)
 
-		-- Calculate base hit damage
-		for _, damageType in ipairs(dmgTypeList) do
+		local ranges = calcs.baseHit(skillModList, enemyDB, source, output, activeSkill, skillData, cfg, packedOnly and packedConversion, packedGain, breakdown)
+			or calcs.damageRanges(activeSkill, output, cfg, packedConversion, packedGain)
+		for i, damageType in ipairs(dmgTypeList) do
+			local range = ranges[i-1]
 			local damageTypeMin = damageType.."Min"
 			local damageTypeMax = damageType.."Max"
-			local baseMultiplier = activeSkill.activeEffect.grantedEffectLevel.baseMultiplier or skillData.baseMultiplier or 1
-			local addedMin = skillModList:Sum("BASE", cfg, damageTypeMin) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMin)
-			local addedMax = skillModList:Sum("BASE", cfg, damageTypeMax) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMax)
-			local addedMult = calcLib.mod(skillModList, cfg, "Added"..damageType.."Damage", "AddedDamage")
-			local baseMin = ((source[damageTypeMin] or 0) + (source[damageType.."BonusMin"] or 0) + (addedMin * addedMult)) * baseMultiplier
-			local baseMax = ((source[damageTypeMax] or 0) + (source[damageType.."BonusMax"] or 0) + (addedMax * addedMult)) * baseMultiplier
-			output[damageTypeMin.."Base"] = baseMin
-			output[damageTypeMax.."Base"] = baseMax
-			if breakdown then
-				breakdown[damageType] = { damageTypes = { } }
-				if baseMin ~= 0 or baseMax ~= 0 then
-					t_insert(breakdown[damageType], "Base damage:")
-					local plus = ""
-					if (source[damageTypeMin] or 0) ~= 0 or (source[damageTypeMax] or 0) ~= 0 then
-						t_insert(breakdown[damageType], s_format("%d to %d ^8(damage from %s)", source[damageTypeMin], source[damageTypeMax], source.type and "weapon" or "skill"))
-					end
-					if addedMin ~= 0 or addedMax ~= 0 then
-						t_insert(breakdown[damageType], s_format("%s%d to %d ^8(added damage)", plus, addedMin, addedMax))
-						if addedMult ~= 1 then
-							t_insert(breakdown[damageType], s_format("x %.2f ^8(added damage multiplier)", addedMult))
-						end
-					end
-					if baseMultiplier ~= 1 then
-						t_insert(breakdown[damageType], s_format("x %.2f ^8(base damage multiplier)", baseMultiplier))
-					end
-				end
-			end
-		end
-
-		for _, damageType in ipairs(dmgTypeList) do
-			local damageTypeMin = damageType.."Min"
-			local damageTypeMax = damageType.."Max"
-			local convMult = activeSkill.conversionTable[damageType].mult
-			local convertedMin, convertedMax = calcConvertedDamage(activeSkill, output, cfg, damageType)
-			local gainedMin, gainedMax = calcGainedDamage(activeSkill, output, cfg, damageType)
+			local convertedMin, convertedMax = range.convertedMin, range.convertedMax
+			local gainedMin, gainedMax = range.gainedMin, range.gainedMax
 			local baseMin = output[damageTypeMin.."Base"]
 			local baseMax = output[damageTypeMax.."Base"]
-			local summedMin = baseMin * convMult + convertedMin + gainedMin
-			local summedMax = baseMax * convMult + convertedMax + gainedMax
+			local summedMin, summedMax = range.summedMin, range.summedMax
 			output[damageType.."SummedMinBase"] = summedMin
 			output[damageType.."SummedMaxBase"] = summedMax
 			if breakdown then
 				if (baseMin ~= 0 or baseMax ~= 0) then
+					local convMult = activeSkill.conversionTable[damageType].mult
 					if convMult ~= 1 then
 						t_insert(breakdown[damageType], s_format("x %g ^8(%g%% converted to other damage types)", convMult, (1-convMult)*100))
 					end
@@ -4387,7 +4625,9 @@ function calcs.offence(env, actor, activeSkill)
 				local damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, damageTypeLuckyChance, damageTypeHitAvgLucky, damageTypeHitAvgNotLucky = 0, 0, 0, 0, 0
 				if skillFlags.hit and canDeal[damageType] then
 					damageTypeHitMin, damageTypeHitMax = calcDamage(activeSkill, output, cfg, pass == 2 and breakdown and breakdown[damageType], damageType, 0)
-					if pass == 2 and breakdown then
+					if pass == 2 and breakdown and skillData.unscalableDamage then
+						breakdown[damageType] = { damageTypes = { }, s_format("%g to %g ^8(unscalable hit damage)", damageTypeHitMin, damageTypeHitMax) }
+					elseif pass == 2 and breakdown then
 						t_insert(breakdown[damageType], "Hit damage:")
 						t_insert(breakdown[damageType], s_format("%d to %d ^8(total damage)", damageTypeHitMin, damageTypeHitMax))
 						if output.DoubleDamageEffect ~= 0 then
@@ -4418,29 +4658,16 @@ function calcs.offence(env, actor, activeSkill)
 							t_insert(breakdown[damageType], s_format("x %.2f ^8(aggregated max warcry exerted effect modifier)", globalOutput.MaxOffensiveWarcryEffect))
 						end
 					end
-					if activeSkill.skillModList:Flag(nil, "Condition:WarcryMaxHit") then
-						output.allMult = output.ScaledDamageEffect * output.FistOfWarDamageEffect * output.AncestralCallDamageEffect * output.AncestralEmpowermentDamageEffect * output.AncestralEmpowermentCombinedDamageEffect * globalOutput.MaxOffensiveWarcryEffect
-					else
-						output.allMult = output.ScaledDamageEffect * output.FistOfWarDamageEffect * output.AncestralCallDamageEffect * output.AncestralEmpowermentDamageEffect * output.AncestralEmpowermentCombinedDamageEffect * globalOutput.OffensiveWarcryEffect
-					end
-					local allMult = output.allMult
-					if pass == 1 then
-						-- Apply crit multiplier
-						allMult = allMult * output.CritMultiplier
-					end
-					damageTypeHitMin = damageTypeHitMin * allMult
-					damageTypeHitMax = damageTypeHitMax * allMult
-					if skillModList:Flag(skillCfg, "LuckyHits")
-					or (pass == 2 and damageType == "Lightning" and skillModList:Flag(skillCfg, "LightningNoCritLucky"))
-					or (pass == 1 and skillModList:Flag(skillCfg, "CritLucky"))
-					or ((damageType == "Lightning" or damageType == "Cold" or damageType == "Fire") and skillModList:Flag(skillCfg, "ElementalLuckHits")) then
+					local warcry = skillModList:Flag(nil, "Condition:WarcryMaxHit") and globalOutput.MaxOffensiveWarcryEffect or globalOutput.OffensiveWarcryEffect
+					if skillModList:Flag(cfg, "LuckyHits")
+					or (pass == 2 and damageType == "Lightning" and skillModList:Flag(cfg, "LightningNoCritLucky"))
+					or (pass == 1 and skillModList:Flag(cfg, "CritLucky"))
+					or ((damageType == "Lightning" or damageType == "Cold" or damageType == "Fire") and skillModList:Flag(cfg, "ElementalLuckHits")) then
 						damageTypeLuckyChance = 1
 					else
-						damageTypeLuckyChance = m_min(skillModList:Sum("BASE", skillCfg, damageType.."LuckyHitsChance", "LuckyHitsChance"), 100) / 100
+						damageTypeLuckyChance = m_min(skillModList:Sum("BASE", cfg, damageType.."LuckyHitsChance", "LuckyHitsChance"), 100) / 100
 					end
-					damageTypeHitAvgNotLucky = (damageTypeHitMin / 2 + damageTypeHitMax / 2)
-					damageTypeHitAvgLucky = (damageTypeHitMin / 3 + 2 * damageTypeHitMax / 3)
-					damageTypeHitAvg = damageTypeHitAvgNotLucky * (1 - damageTypeLuckyChance) + damageTypeHitAvgLucky * damageTypeLuckyChance
+					damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, output.allMult = calcs.rollHit(damageTypeHitMin, damageTypeHitMax, output, warcry, pass == 1, damageTypeLuckyChance, skillData.unscalableDamage)
 
 					-- Store pre-resist/armour/penetration hit damage for ailment calculations
 					if pass == 1 then
@@ -4547,33 +4774,19 @@ function calcs.offence(env, actor, activeSkill)
 						if skillFlags.trap or skillFlags.mine then
 							takenInc = takenInc + enemyDB:Sum("INC", nil, "TrapMineDamageTaken")
 						end
-						local effMult = (1 + takenInc / 100) * takenMore
 						local useRes = useThisResist(cfg,damageType)
-						local effectiveResist = resist
 						local cannotElePenIgnore = isElemental[damageType] and skillModList:Flag(cfg, "CannotElePenIgnore")
 						local ignoreNonNegativeEleRes = isElemental[damageType] and modDB:Flag(cfg, "IgnoreNonNegativeEleRes")
-						local normalHitResist = calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
-						local invertedHitResist = calcHitResist(-resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
 						local usesResistance = cannotElePenIgnore or useRes
-						if usesResistance then
-							if isElemental[damageType] and invertChance > 0 then
-								effectiveResist = normalHitResist * (1 - invertChance) + invertedHitResist * invertChance
-							else
-								effectiveResist = normalHitResist
-							end
-							effMult = effMult * (1 - effectiveResist / 100)
-						end
-						damageTypeHitMin = damageTypeHitMin * effMult
-						damageTypeHitMax = damageTypeHitMax * effMult
-						damageTypeHitAvg = damageTypeHitAvg * effMult
+						local effMult, effectiveResist, normalHitResist, invertedHitResist
+						damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, effMult, effectiveResist, normalHitResist, invertedHitResist = calcs.mitigateHit(
+							damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, takenInc, takenMore, resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes, usesResistance, invertChance)
 						output[damageType.."EffMult"] = effMult
-						local breakdownResist = invertChance > 0 and resist or normalHitResist
-						if pass == 2 and breakdown and (effMult ~= 1 or sourceRes ~= damageType or invertChance > 0) and cannotElePenIgnore then
+						if pass == 2 and breakdown and (effMult ~= 1 or pen ~= 0 or sourceRes ~= damageType or invertChance > 0 or normalHitResist ~= resist) then
+							local ignored = not cannotElePenIgnore and ignoreNonNegativeEleRes and resist >= 0 and invertChance == 0
+							local breakdownPen = (cannotElePenIgnore or ignored) and 0 or pen
 							t_insert(breakdown[damageType], s_format("x %.3f ^8(effective DPS modifier)", effMult))
-							breakdown[damageType.."EffMult"] = breakdown.effMult(damageType, breakdownResist, 0, takenInc, effMult, takenMore, sourceRes, usesResistance, invertChance, minPen, effectiveResist, normalHitResist, invertedHitResist)
-						elseif pass == 2 and breakdown and (effMult ~= 1 or (resist - pen) < minPen or sourceRes ~= damageType or invertChance > 0) then
-							t_insert(breakdown[damageType], s_format("x %.3f ^8(effective DPS modifier)", effMult))
-							breakdown[damageType.."EffMult"] = breakdown.effMult(damageType, breakdownResist, pen, takenInc, effMult, takenMore, sourceRes, usesResistance, invertChance, minPen, effectiveResist, normalHitResist, invertedHitResist)
+							breakdown[damageType.."EffMult"] = breakdown.effMult(damageType, resist, breakdownPen, takenInc, effMult, takenMore, sourceRes, usesResistance and not ignored, invertChance, minPen, effectiveResist, normalHitResist, invertedHitResist)
 						end
 					end
 					if pass == 2 and breakdown then
@@ -4582,7 +4795,8 @@ function calcs.offence(env, actor, activeSkill)
 				else
 					if breakdown then
 						breakdown[damageType] = {
-							"You can't deal "..damageType.." damage"
+							"You can't deal "..damageType.." damage",
+							modList = damageDisableMods[damageType],
 						}
 					end
 				end
@@ -4635,6 +4849,7 @@ function calcs.offence(env, actor, activeSkill)
 
 		-- Leech (per-hand): Calculate % leeched, capped leechable damage, duration, instances, and Stage 1 base leech
 		local ghostReaver = skillModList:Flag(nil, "GhostReaver")
+		local hasLeech = hasLeechSource(skillModList) or hasLeechSource(enemyDB)
 		local leechPassData = breakdown and { Hit = { }, Crit = { } } or nil
 
 		-- Separate crit/non-crit pass from hit damage: leech needs final totalCritAvg/totalHitAvg for the LeechDmgCap
@@ -4643,9 +4858,9 @@ function calcs.offence(env, actor, activeSkill)
 			-- Pass 1 is critical strike, pass 2 is non-critical strike (leaves cfg.skillCond["CriticalStrike"] = false)
 			local isCrit = (leechPass == 1)
 			cfg.skillCond["CriticalStrike"] = isCrit
-			local noLifeLeech = skillModList:Flag(cfg, "CannotLeechLife") or enemyDB:Flag(nil, "CannotLeechLifeFromSelf") or skillModList:Flag(cfg, "CannotGainLife")
-			local noEnergyShieldLeech = skillModList:Flag(cfg, "CannotLeechEnergyShield") or enemyDB:Flag(nil, "CannotLeechEnergyShieldFromSelf") or skillModList:Flag(cfg, "CannotGainEnergyShield")
-			local noManaLeech = skillModList:Flag(cfg, "CannotLeechMana") or enemyDB:Flag(nil, "CannotLeechManaFromSelf") or skillModList:Flag(cfg, "CannotGainMana")
+			local noLifeLeech = skillFlags.fakeHit or skillModList:Flag(cfg, "CannotLeechLife") or enemyDB:Flag(nil, "CannotLeechLifeFromSelf") or skillModList:Flag(cfg, "CannotGainLife")
+			local noEnergyShieldLeech = skillFlags.fakeHit or skillModList:Flag(cfg, "CannotLeechEnergyShield") or enemyDB:Flag(nil, "CannotLeechEnergyShieldFromSelf") or skillModList:Flag(cfg, "CannotGainEnergyShield")
+			local noManaLeech = skillFlags.fakeHit or skillModList:Flag(cfg, "CannotLeechMana") or enemyDB:Flag(nil, "CannotLeechManaFromSelf") or skillModList:Flag(cfg, "CannotGainMana")
 
 			-- NOTE: Need additional tag here because non-crit values for dmg are just `dmgType .. "Min"` but average values are `dmgType .. "HitAverage"`
 			local minMaxTag = isCrit and "Crit" or ""
@@ -4670,7 +4885,7 @@ function calcs.offence(env, actor, activeSkill)
 
 					if skillFlags.totem then
 						output["LifeLeechFrom" .. dmgType] = noLifeLeech and 0 or skillModList:Sum("BASE", cfg, "DamageLifeLeechToPlayer")
-					else
+					elseif hasLeech then
 						output["LifeLeechFrom" .. dmgType] = noLifeLeech and 0 or getDmgTypeLeechPercent("Life", dmgType, skillModList, cfg, enemyDB)
 						output["ManaLeechFrom" .. dmgType] = noManaLeech and 0 or getDmgTypeLeechPercent("Mana", dmgType, skillModList, cfg, enemyDB)
 						output["EnergyShieldLeechFrom" .. dmgType] = noEnergyShieldLeech and 0 or getDmgTypeLeechPercent("EnergyShield", dmgType, skillModList, cfg, enemyDB)
@@ -4687,19 +4902,8 @@ function calcs.offence(env, actor, activeSkill)
 
 					-- Skip if there's no damage
 					if dmgTypeMax > 0 then
-						-- Subtract / Add this damage type's variable range only (assume other elements stay same)
-						local allDmgAssumedMin = allDmgActualAvg - (dmgTypeAvg - dmgTypeMin)
-						local allDmgAssumedMax = allDmgActualAvg + (dmgTypeMax - dmgTypeAvg)
-
-						-- Calculate ratio of total damage
-						local dmgTypeRatioAvg = dmgTypeAvg / allDmgActualAvg
-						local dmgTypeRatioMin = (allDmgAssumedMin > 0) and (dmgTypeMin / allDmgAssumedMin) or 0 -- protect against div by 0
-						local dmgTypeRatioMax = dmgTypeMax / allDmgAssumedMax
-
-						-- Apply ratio to capped damage (leech damage cap exists as of patch 0.5)
-						local leechableAvg = m_min(data.misc.LeechDmgCap, allDmgActualAvg) * dmgTypeRatioAvg
-						local leechableMin = m_min(data.misc.LeechDmgCap, allDmgAssumedMin) * dmgTypeRatioMin
-						local leechableMax = m_min(data.misc.LeechDmgCap, allDmgAssumedMax) * dmgTypeRatioMax
+						local leechableMin, leechableMax, dmgTypeRatioMin, dmgTypeRatioMax = calcs.addLeech(
+							output, passTag, dmgType, allDmgActualAvg, dmgTypeAvg, dmgTypeMin, dmgTypeMax)
 
 						if leechPassData then
 							leechPassData[passTag][dmgType] = {
@@ -4713,16 +4917,6 @@ function calcs.offence(env, actor, activeSkill)
 									EnergyShield = output["EnergyShieldLeechFrom" .. dmgType] or 0,
 								},
 							}
-						end
-
-						-- add resource-specific output values for each pass
-						for _, res in ipairs(baseResourceList) do
-							local leechPercent = (output[res .. "LeechFrom" .. dmgType] or 0) / 100
-							if leechPercent > 0 then
-								output[res .. "LeechAmount" .. passTag .. "Avg"] = output[res .. "LeechAmount" .. passTag .. "Avg"] + leechableAvg * leechPercent
-								output[res .. "LeechAmount" .. passTag .. "Min"] = output[res .. "LeechAmount" .. passTag .. "Min"] + leechableMin * leechPercent
-								output[res .. "LeechAmount" .. passTag .. "Max"] = output[res .. "LeechAmount" .. passTag .. "Max"] + leechableMax * leechPercent
-							end
 						end
 					end
 				end
@@ -4741,7 +4935,7 @@ function calcs.offence(env, actor, activeSkill)
 			-- faster/slower leech clamped to max 99% slower, to avoid div by 0
 			local leechRateMod = m_max(calcLib.mod(skillModList, cfg, res .. "LeechRate"), 0.01)
 			output[res .. "LeechDuration"] = data.misc.LeechBaseDuration * (1 / leechRateMod)
-			output[res .. "LeechInstances"] = output[res .. "LeechDuration"] * handHitRate -- # of simultaneously active leech instances for this hand
+			output[res .. "LeechInstances"] = skillData.showAverage and 1 or (output[res .. "LeechDuration"] * handHitRate) -- # of simultaneously active leech instances for this hand
 			output[res .. "LeechAmountAvg"] = critChance * (output[res .. "LeechAmountCritAvg"] or 0) + (1 - critChance) * (output[res .. "LeechAmountHitAvg"] or 0)
 		end
 
@@ -4777,14 +4971,14 @@ function calcs.offence(env, actor, activeSkill)
 			output[res .. "LeechBaseMax"] = baseMax
 
 			if breakdown and baseMax > 0 then
-				breakdown[res .. "LeechBase"], breakdown[res .. "LeechBaseCrit"] = breakdown.leechBase(output, res, dmgTypeList, handHitRate, leechPassData, totalCritMax, rollData)
+				breakdown[res .. "LeechBase"], breakdown[res .. "LeechBaseCrit"] = breakdown.leechBase(output, res, dmgTypeList, handHitRate, leechPassData, totalCritMax, rollData, skillData.showAverage)
 			end
 		end
 
 		-- Leech (per-hand) end
 
 		-- Calculate gain on hit
-		if skillFlags.mine or skillFlags.trap or skillFlags.totem or skillFlags.fakeHit then
+		if skillFlags.totem or skillFlags.fakeHit then
 			output.LifeOnHit = 0
 			output.EnergyShieldOnHit = 0
 			output.ManaOnHit = 0
@@ -4826,10 +5020,6 @@ function calcs.offence(env, actor, activeSkill)
 			end
 		end
 		output.AverageDamage = output.AverageHit * output.HitChance / 100
-		globalOutput.AverageBurstHits = output.AverageBurstHits or 1
-		local repeatPenalty = skillModList:Flag(nil, "HasSeals") and skillModList:Flag(nil, "DamageSeal") and not skillModList:Flag(nil, "NoRepeatBonuses") and calcLib.mod(skillModList, skillCfg, "SealRepeatPenalty") or 1
-		globalOutput.AverageBurstDamage = output.AverageDamage + output.AverageDamage * (globalOutput.AverageBurstHits - 1) * repeatPenalty or 0
-		globalOutput.ShowBurst = globalOutput.AverageBurstHits > 1
 		output.TotalDPS = output.AverageDamage * (globalOutput.HitSpeed or globalOutput.Speed) * output.DpsMultiplier * quantityMultiplier
 		if breakdown then
 			if output.CritEffect ~= 1 and not skillFlags.fakeHit then
@@ -4853,27 +5043,6 @@ function calcs.offence(env, actor, activeSkill)
 				t_insert(breakdown.AverageDamage, s_format("= %.1f", output.AverageDamage))
 			end
 		end
-		if globalBreakdown and globalOutput.AverageBurstDamage > 0 then
-			globalBreakdown.AverageBurstDamage = { }
-			t_insert(globalBreakdown.AverageBurstDamage, s_format("%.1f ^8(average hit)", output.AverageHit))
-			if output.HitChance < 100 then
-				t_insert(globalBreakdown.AverageBurstDamage, s_format("x %.2f ^8(chance to hit)", output.HitChance / 100))
-			end
-			if repeatPenalty < 1 then
-				t_insert(globalBreakdown.AverageBurstDamage, s_format("x %.2f ^8(number of repeats)", globalOutput.AverageBurstHits - 1))
-				t_insert(globalBreakdown.AverageBurstDamage, s_format("x %.2f ^8(repeat penalty)", repeatPenalty))
-				t_insert(globalBreakdown.AverageBurstDamage, s_format("= %.1f ^8(repeat damage total)", globalOutput.AverageBurstDamage - output.AverageDamage))
-				t_insert(globalBreakdown.AverageBurstDamage, "")
-				t_insert(globalBreakdown.AverageBurstDamage, s_format("+ %.1f ^8(first hit)", output.AverageHit))
-				if output.HitChance < 100 then
-					t_insert(globalBreakdown.AverageBurstDamage, s_format("x %.2f ^8(chance to hit)", output.HitChance / 100))
-				end
-			else
-				t_insert(globalBreakdown.AverageBurstDamage, s_format("x %.2f ^8(number of hits)", globalOutput.AverageBurstHits))
-			end
-			t_insert(globalBreakdown.AverageBurstDamage, s_format("= %.1f ^8(total burst damage)", globalOutput.AverageBurstDamage))
-		end
-
 
 		-- Calculate PvP values
 
@@ -4985,6 +5154,8 @@ function calcs.offence(env, actor, activeSkill)
 		combineStat("AverageDamage", "DPS")
 		combineStat("PvpAverageDamage", "DPS")
 		combineStat("DpsMultiplier", "DPS")
+		combineStat("AftershockChance", "AVERAGE")
+		combineStat("AftershockEffect", "AVERAGE")
 		combineStat("TotalDPS", "DPS")
 		combineStat("PvpTotalDPS", "DPS")
 		combineStat("LifeOnHit", "DPS")
@@ -5090,6 +5261,31 @@ function calcs.offence(env, actor, activeSkill)
 			end
 		end
 	end
+
+	output.AverageBurstHits = skillData.averageBurstHits or (output.Repeats > 1 and output.Repeats) or output.AverageBurstHits or 1
+	if skillFlags.bothWeaponAttack and skillData.doubleHitsWhenDualWielding then
+		-- AverageDamage is the average of both weapons, but each strike hits once with each of them
+		output.AverageBurstHits = output.AverageBurstHits * 2
+	end
+	output.ShowBurst = output.AverageBurstHits > 1
+	local repeatPenalty = skillModList:Flag(nil, "HasSeals") and skillModList:Flag(nil, "DamageSeal") and not skillModList:Flag(nil, "NoRepeatBonuses") and calcLib.mod(skillModList, skillCfg, "SealRepeatPenalty") or 1
+	local repeatDamage = output.AverageDamage * (output.AverageBurstHits - 1) * repeatPenalty
+	output.AverageBurstDamage = output.AverageDamage + repeatDamage
+	if breakdown and output.ShowBurst then
+		local burst = { s_format("%.1f ^8(average damage)", output.AverageDamage) }
+		if repeatPenalty ~= 1 then
+			t_insert(burst, s_format("x %.2f ^8(number of repeats)", output.AverageBurstHits - 1))
+			t_insert(burst, s_format("x %.2f ^8(repeat penalty)", repeatPenalty))
+			t_insert(burst, s_format("= %.1f ^8(repeat damage total)", repeatDamage))
+			t_insert(burst, "")
+			t_insert(burst, s_format("+ %.1f ^8(first hit)", output.AverageDamage))
+		else
+			t_insert(burst, s_format("x %.2f ^8(number of hits)", output.AverageBurstHits))
+		end
+		t_insert(burst, s_format("= %.1f ^8(total burst damage)", output.AverageBurstDamage))
+		breakdown.AverageBurstDamage = burst
+	end
+
 	if env.mode == "CALCS" then
 		if skillData.showAverage then
 			output.DisplayDamage = formatNumSep(s_format("%.1f", output.AverageDamage)) .. " average damage"
@@ -5114,8 +5310,13 @@ function calcs.offence(env, actor, activeSkill)
 				output.HitSpeed and s_format("x %.2f ^8(hit rate)", output.HitSpeed) or s_format("x %.2f ^8(cast rate)", output.Speed),
 			}
 		end
-		if output.DpsMultiplier ~= 1 then
-			t_insert(breakdown.TotalDPS, s_format("x %g ^8(DPS multiplier for this skill)", output.DpsMultiplier))
+		local dpsMultiplier = output.DpsMultiplier
+		if output.AftershockEffect and output.AftershockEffect ~= 1 then
+			t_insert(breakdown.TotalDPS, s_format("x %.2f ^8(%d%% Surpassing chance to cause an Aftershock)", output.AftershockEffect, output.AftershockChance))
+			dpsMultiplier = round(dpsMultiplier / output.AftershockEffect, 4)
+		end
+		if dpsMultiplier ~= 1 then
+			t_insert(breakdown.TotalDPS, s_format("x %g ^8(DPS multiplier for this skill)", dpsMultiplier))
 		end
 		if quantityMultiplier > 1 then
 			t_insert(breakdown.TotalDPS, s_format("x %g ^8(quantity multiplier for this skill)", quantityMultiplier))
@@ -5201,10 +5402,19 @@ function calcs.offence(env, actor, activeSkill)
 					local pooledAmount = (mhAmount > 0 and ohAmount > 0) and calcPooledDualWieldLeech(output.MainHand, output.OffHand, res, mhInstances, ohInstances) or 0
 					effectiveRaw = m_max(mhAmount, ohAmount, pooledAmount)
 					activeInstances = m_max(mhInstances, ohInstances)
+					if skillData.showAverage then
+						-- Single attack hits with both weapons, so instant leech sums both hands
+						output[res .. "LeechAmountAvg"] = (output.MainHand[res .. "LeechAmountAvg"] or 0) + (output.OffHand[res .. "LeechAmountAvg"] or 0)
+					end
 				else
 					-- Alternating weapons
+					if skillData.showAverage then
+						-- Single attack swings one weapon (50% MH / 50% OH), never both
+						mhInstances = mhInstances * 0.5
+						ohInstances = ohInstances * 0.5
+					end
 					activeInstances = mhInstances + ohInstances
-					if activeInstances > 0 and activeInstances < 1 then
+					if activeInstances > 0 and (activeInstances < 1 or skillData.showAverage) then
 						-- Non-overlapping alternating hits: each hand runs separately during its share of uptime
 						effectiveRaw = (mhAmount * mhInstances + ohAmount * ohInstances) / activeInstances
 						alternatingNonOverlap = true
@@ -5234,7 +5444,7 @@ function calcs.offence(env, actor, activeSkill)
 		-- Hit-based leech (affected by 40k dmg cap & enemy leech resistance)
 		local hitAvgScaled = (output[res .. "LeechAmountAvg"] or 0) * amountMod * enemyLeechResMod
 		local hitInstantPerHit = hitAvgScaled * instantProp
-		local hitInstantRate = hitInstantPerHit * hitRate
+		local hitInstantRate = skillData.showAverage and 0 or (hitInstantPerHit * hitRate)
 		local hitOverTimeScaled = effectiveRaw * amountMod * enemyLeechResMod
 		local hitOverTimeAmount = hitOverTimeScaled * (1 - instantProp)
 		local hitOverTimeRate = duration > 0 and (hitOverTimeAmount / duration) * recoveryRateMod * m_min(activeInstances, 1) or 0
@@ -5244,7 +5454,7 @@ function calcs.offence(env, actor, activeSkill)
 		output[res .. "LeechRateOverTime"] = hitOverTimeRate
 		output[res .. "LeechAmountTotal"] = hitOverTimeAmount + hitInstantPerHit
 		output[res .. "LeechRateTotal"] = hitInstantRate + hitOverTimeRate
-		output[res .. "LeechAmountPerHit"] = hitInstantPerHit + hitAvgScaled * (1 - instantProp) * recoveryRateMod
+		output[res .. "LeechAmountPerHit"] = hitInstantPerHit + (skillData.showAverage and (hitOverTimeAmount * m_min(activeInstances, 1)) or (hitAvgScaled * (1 - instantProp))) * recoveryRateMod
 
 		if leechBreakdownData then
 			leechBreakdownData[res] = {
@@ -5262,6 +5472,8 @@ function calcs.offence(env, actor, activeSkill)
 				alternatingNonOverlap = alternatingNonOverlap,
 				mhAmount = mhAmount,
 				ohAmount = ohAmount,
+				mhAvg = isAttack and (output.MainHand[res .. "LeechAmountAvg"] or 0) or 0,
+				ohAvg = isAttack and (output.OffHand[res .. "LeechAmountAvg"] or 0) or 0,
 				mhInstances = mhInstances,
 				ohInstances = ohInstances,
 			}
@@ -5353,6 +5565,10 @@ function calcs.offence(env, actor, activeSkill)
 		output.SappedChance = 0
 		output.ChaosPoisonChance = 0
 
+		-- cfg is a non-critical hit from here on, critCfg is the same hit as a critical one
+		local critCfg = copyTable(cfg, true)
+		critCfg.skillCond = setmetatable({ ["CriticalStrike"] = true }, { __index = cfg.skillCond })
+
 		-- address Weapon1H interaction with Ailment for nodes like Coated Arms (PoE1: Sleight of Hand)
 		-- bit.and on cfg.flags confirms if the skill has the 1H flag
 		-- if so, bit.or on the targetCfg (e.g. dotCfg) to guarantee for calculations like Sum("INC") and breakdown
@@ -5360,21 +5576,28 @@ function calcs.offence(env, actor, activeSkill)
 			targetCfg.flags = bor(targetCfg.flags, band(cfg.flags, ModFlag.Weapon1H))
 		end
 
+		local function allowsAilment(ailment)
+			return not skillFlags.fakeHit or activeSkill.fakeHitAilment == ailment
+		end
+
 		-- Check if the skill can inflict a given ailment
-		local function canDoAilment(ailmentType, damageType, defaultDamageTypes)
-			if not canDeal[damageType] then
+		local function canDoAilment(ailmentType, damageType, defaultDamageTypes, hitCfg)
+			hitCfg = hitCfg or cfg
+			if not canDeal[damageType] or not allowsAilment(ailmentType) then
 				return false
 			end
-			-- check against input valid types
-			if ((defaultDamageTypes and defaultDamageTypes[damageType])
+			-- Unbound expands the eligible hit damage types, subject to the same ailment restrictions.
+			local unbound = (ailmentType == "Shock" or ailmentType == "Ignite" or ailmentType == "Chill" or ailmentType == "Freeze")
+				and skillModList:Flag(hitCfg, "AllDamageContributesToElementalAilments")
+			if (unbound or (defaultDamageTypes and defaultDamageTypes[damageType])
 				or (ailmentData[ailmentType] and damageType == ailmentData[ailmentType].associatedType)) then
-				if skillModList:Flag(cfg, damageType.."Cannot"..ailmentType) or skillModList:Flag(cfg, "Cannot"..ailmentType) then
+				if skillModList:Flag(hitCfg, damageType.."Cannot"..ailmentType) or skillModList:Flag(hitCfg, "Cannot"..ailmentType) then
 					return false
 				end
 				return true
 			end
 			-- Process overrides eg. LightningCanFreeze
-			if skillModList:Flag(cfg, damageType.."Can"..ailmentType) or skillModList:Flag(cfg, "Can"..ailmentType) then
+			if skillModList:Flag(hitCfg, damageType.."Can"..ailmentType) or skillModList:Flag(hitCfg, "Can"..ailmentType) then
 				return true
 			end
 			return false
@@ -5430,13 +5653,11 @@ function calcs.offence(env, actor, activeSkill)
 		---Calculates damage to be used in poise related ailment calculations
 		---@param ailment string
 		---@param defaultDamageTypes table
-		---@return number, number, number, number min / max / avg hit, min / max/ avg crit damage
+		---@return number, number, number, number, number, number, number min / max / avg hit, min / max/ avg crit damage, portion of hits that count as crits
 		local function calcMinMaxPoiseSourceDamage(ailment, defaultDamageTypes)
 			local canCrit = not skillModList:Flag(cfg, "AilmentsAreNeverFromCrit")
 			local hitMin, hitMax, hitAvg = 0, 0, 0
 			local critMin, critMax , critAvg = 0, 0, 0
-			local poseDamageAvg = 0
-			local critChance = output.CritChance
 			for _, damageType in ipairs(dmgTypeList) do
 				if canDoAilment(ailment, damageType, defaultDamageTypes) then
 					local override = skillModList:Override(cfg, ailment .. damageType .. "HitDamage")
@@ -5451,20 +5672,17 @@ function calcs.offence(env, actor, activeSkill)
 					output[ailment .. damageType .. "Min"] = ailmentHitMin * more
 					output[ailment .. damageType .. "Max"] = ailmentHitMax * more
 					output[ailment .. damageType .. "Max"] = ailmentAverage * more
-					if canCrit then
-						override = skillModList:Override(cfg, ailment .. damageType .. "CritDamage")
-						critMin = critMin + (override or output[damageType.."StoredCritMin"] or 0) * more * effMulti
-						critMax = critMax + (override or output[damageType.."StoredCritMax"] or 0) * more * effMulti
-						critAvg = critAvg + (override or output[damageType.."CritAverage"] or 0) * more
-					end
+				end
+				if canCrit and canDoAilment(ailment, damageType, defaultDamageTypes, critCfg) then
+					local override = skillModList:Override(critCfg, ailment .. damageType .. "CritDamage")
+					local more = skillModList:More(critCfg, damageType .. ailment .. "Buildup")
+					local effMulti = output[damageType.."EffMult"] or 1
+					critMin = critMin + (override or output[damageType.."StoredCritMin"] or 0) * more * effMulti
+					critMax = critMax + (override or output[damageType.."StoredCritMax"] or 0) * more * effMulti
+					critAvg = critAvg + (override or output[damageType.."CritAverage"] or 0) * more
 				end
 			end
-			if canCrit then
-				poseDamageAvg = hitAvg * (1 - critChance / 100) + critAvg * critChance / 100
-			else
-				poseDamageAvg = hitAvg
-			end
-			return hitMin, hitMax, hitAvg, critMin, critMax, critAvg, poseDamageAvg
+			return hitMin, hitMax, hitAvg, critMin, critMax, critAvg, canCrit and output.CritChance / 100 or 0
 		end
 
 		---Calculate the inflict chance and base damage of a secondary effect (bleed/poison/ignite/shock/freeze)
@@ -5476,10 +5694,11 @@ function calcs.offence(env, actor, activeSkill)
 		---@return number baseVal
 		local function calcAilmentDamage(ailment, sourceCritChance, sourceHitDmg, sourceCritDmg, hideFromBreakdown)
 
+			local effectiveCritChance = skillModList:Flag(cfg, "AilmentsAreNeverFromCrit") and 0 or sourceCritChance
 			local chanceOnHit, chanceOnCrit = output[ailment.."ChanceOnHit"], output[ailment.."ChanceOnCrit"]
 			-- Use sourceCritChance to factor in chance a critical ailment is present
-			local chanceFromHit = chanceOnHit * (1 - sourceCritChance / 100)
-			local chanceFromCrit = chanceOnCrit * sourceCritChance / 100
+			local chanceFromHit = chanceOnHit * (1 - effectiveCritChance / 100)
+			local chanceFromCrit = chanceOnCrit * effectiveCritChance / 100
 			local chance = chanceFromHit + chanceFromCrit
 			output[ailment.."Chance"] = chance
 			local baseFromHit = sourceHitDmg * chanceFromHit / (chanceFromHit + chanceFromCrit)
@@ -5499,9 +5718,9 @@ function calcs.offence(env, actor, activeSkill)
 				t_insert(breakdownChance, s_format("Chance on Crit: %d%%", chanceOnCrit))
 				if chanceOnHit ~= chanceOnCrit then
 					t_insert(breakdownChance, "Combined chance:")
-					t_insert(breakdownChance, s_format("%d x (1 - %.4f) ^8(chance from non-crits)", chanceOnHit, sourceCritChance/100))
-					t_insert(breakdownChance, s_format("+ %d x %.4f ^8(chance from crits)", chanceOnCrit, sourceCritChance/100))
-					local chancePerHit = chanceOnHit * (1 - sourceCritChance / 100) + chanceOnCrit * sourceCritChance / 100
+					t_insert(breakdownChance, s_format("%d x (1 - %.4f) ^8(chance from non-crits)", chanceOnHit, effectiveCritChance/100))
+					t_insert(breakdownChance, s_format("+ %d x %.4f ^8(chance from crits)", chanceOnCrit, effectiveCritChance/100))
+					local chancePerHit = chanceOnHit * (1 - effectiveCritChance / 100) + chanceOnCrit * effectiveCritChance / 100
 					t_insert(breakdownChance, s_format("= %.2f", chancePerHit))
 				end
 			end
@@ -5582,6 +5801,10 @@ function calcs.offence(env, actor, activeSkill)
 			}
 
 			local dotCfg = pass.label ~= "Off Hand" and activeSkill[ailment:lower() .. "Cfg"] or activeSkill["OH" .. ailment:lower() .. "Cfg"]
+			-- Assume repeated hits sustain aggravated bleeding for this skill only.
+			if ailment == "Bleed" and (skillData.aggravateBleedingOnHitChance or 0) >= 100 then
+				dotCfg.overrideCond = { BleedAggravated = true }
+			end
 			checkWeapon1HFlags(dotCfg)
 			if breakdown then
 				for _, damageType in ipairs(dmgTypeList) do
@@ -5593,7 +5816,15 @@ function calcs.offence(env, actor, activeSkill)
 
 			-- We will be using a weighted average calculation
 			local maxStacks = 1
-			if skillModList:Flag(skillCfg, ailment .. "CanStack") then
+			local gasCloud = ailment == "Poison" and skillFlags.gasCloudPoison
+			local necrotic = ailment == "Poison" and skillFlags.necroticPoison
+			if gasCloud then
+				globalOutput.GasCloudPoison = true
+			elseif necrotic then
+				globalOutput.NecroticPoison = true
+				skillFlags.poisonCanStack = true
+				maxStacks = math.huge
+			elseif skillModList:Flag(skillCfg, ailment .. "CanStack") then
 				skillFlags[ailment:lower() .. "CanStack"] = true
 				maxStacks = skillModList:Override(cfg, ailment .. "Stacks") or ((maxStacks + skillModList:Sum("BASE", cfg, ailment .. "Stacks")) * skillModList:More(cfg, ailment .. "Stacks"))
 			end
@@ -5618,8 +5849,11 @@ function calcs.offence(env, actor, activeSkill)
 
 			-- The average number of ailment that will be active on the enemy at once
 			local ailmentStacks = output.HitChance / 100 * ailmentChance * output.DpsMultiplier
-			local configStacks = enemyDB:Sum("BASE", nil, "Multiplier:" .. ailment .. "Stacks")
-			if not skillData.triggeredOnDeath then
+			local configStacks = (gasCloud or necrotic) and 0 or enemyDB:Sum("BASE", nil, "Multiplier:" .. ailment .. "Stacks")
+			if gasCloud then
+				-- Assume one active poison while the target is inside the cloud.
+				ailmentStacks = 1
+			elseif not skillData.triggeredOnDeath then
 				if output.Cooldown then
 					ailmentStacks = ailmentStacks * globalOutput[ailment .. "Duration"] / m_max(output.Cooldown, (output.HitTime or output.Time))
 				elseif (globalOutput.HitSpeed or globalOutput.Speed) > 0 then
@@ -5634,15 +5868,15 @@ function calcs.offence(env, actor, activeSkill)
 				if configStacks > 0 then
 					ailmentStacks = configStacks
 				end
-				if ailmentStacks <= 1 then
-					skillModList:NewMod("Condition:Single" .. ailment, "FLAG", true, ailment:lower())
-				end
+			end
+			if ailmentStacks <= 1 and not skillData.triggeredOnDeath then
+				skillModList:NewMod("Condition:Single" .. ailment, "FLAG", true, ailment:lower())
 			end
 
 			-- Ratio of ailments applied : max effective ailments
 			globalOutput[ailment .. "StackPotential"] = ailmentStacks / maxStacks
 			globalOutput[ailment .. "StackPotentialPercent"] = globalOutput[ailment .. "StackPotential"] * 100
-			if globalBreakdown then
+			if globalBreakdown and not gasCloud then
 				globalBreakdown[ailment .. "StackPotential"] = {
 					s_format(colorCodes.CUSTOM.."The percentage of your max stacks that are applied on average if you are attacking constantly"),
 					s_format(""),
@@ -5766,7 +6000,11 @@ function calcs.offence(env, actor, activeSkill)
 				local effectMod = calcLib.mod(skillModList, dotCfg, "AilmentEffect")
 				globalOutput[ailment .. "UnmitigatedDamage"] = applicationVal * effectMod * rateMod * globalOutput[ailment .. "Duration"]
 				local activeAilments = m_min(ailmentStacks, maxStacks)
-				local ailmentDPSUncapped = baseVal * effectMod * rateMod * activeAilments * effMult
+				local unmitigatedDPS = baseVal * effectMod * rateMod * activeAilments
+				if ailment == "Poison" then
+					output.PoisonDPSUnmitigated = unmitigatedDPS
+				end
+				local ailmentDPSUncapped = unmitigatedDPS * effMult
 				local ailmentDPSCapped = m_min(ailmentDPSUncapped, data.misc.DotDpsCap)
 				local minAilmentDPSUncapped = baseMinVal * effectMod * rateMod * activeAilments * effMult
 				local minAilmentDPSCapped = m_min(minAilmentDPSUncapped, data.misc.DotDpsCap)
@@ -5898,18 +6136,17 @@ function calcs.offence(env, actor, activeSkill)
 
 		-- Calculate flat chance ailment (Poison, Bleed) chance on crit
 		for _, flatAilment in ipairs({"Bleed", "Poison"}) do
-			if not skillFlags.hit or skillModList:Flag(cfg, "Cannot"..flatAilment) then
+			if not skillFlags.hit or not allowsAilment(flatAilment) or skillModList:Flag(cfg, "Cannot"..flatAilment) then
 				output[flatAilment.."ChanceOnHit"] = 0
 				output[flatAilment.."ChanceOnCrit"] = 0
 				skillFlags["inflict"..flatAilment] = false
 			else
 				for _, val in ipairs({"OnHit", "OnCrit"}) do
-					local critCfg = copyTable(cfg,true)
-					critCfg.skillCond.CriticalStrike = val == "OnCrit" -- force crit config to be true for "OnCrit" chance calculation
-					local base = skillModList:Sum("BASE", critCfg, flatAilment.."Chance", "AilmentChance") + enemyDB:Sum("BASE", nil, "Self"..flatAilment.."Chance")
-					local inc = skillModList:Sum("INC", critCfg, flatAilment.."Chance", "AilmentChance")
-					local more = skillModList:More(critCfg, flatAilment.."Chance", "AilmentChance")
-					local chance = m_min(100, skillModList:Override(critCfg, flatAilment .. "Chance") or (base * (1 + inc / 100) * more))
+					local hitCfg = val == "OnCrit" and critCfg or cfg
+					local base = skillModList:Sum("BASE", hitCfg, flatAilment.."Chance", "AilmentChance") + enemyDB:Sum("BASE", nil, "Self"..flatAilment.."Chance")
+					local inc = skillModList:Sum("INC", hitCfg, flatAilment.."Chance", "AilmentChance")
+					local more = skillModList:More(hitCfg, flatAilment.."Chance", "AilmentChance")
+					local chance = m_min(100, skillModList:Override(hitCfg, flatAilment .. "Chance") or (base * (1 + inc / 100) * more))
 					output[flatAilment.."Chance" .. val] = chance
 				end
 				skillFlags["inflict"..flatAilment] = true
@@ -5937,18 +6174,22 @@ function calcs.offence(env, actor, activeSkill)
 		-- Calculate poise-related debuffs
 		for _, ailment in ipairs({"Freeze", "Electrocute", "HeavyStun", "Pin"}) do
 			local enemyPoiseThreshold = m_floor(data.monsterPoiseThresholdTable[env.enemyLevel] * calcLib.mod(enemyDB, nil, "PoiseThreshold", ailment.."Threshold", ailment == "HeavyStun" and "EnemyStunThreshold", (ailment == "Freeze" or ailment == "Electrocute") and "EnemyAilmentThreshold"))
-			local hitMin, hitMax, hitAvg, critMin, critMax, critAvg, poiseAvg = calcMinMaxPoiseSourceDamage(ailment, data.buildupTypes[ailment].ScalesFrom)
+			local hitMin, hitMax, hitAvg, critMin, critMax, critAvg, critPortion = calcMinMaxPoiseSourceDamage(ailment, data.buildupTypes[ailment].ScalesFrom)
 			-- TODO: average for now, can do more complicated calculation later
-			local inc = skillModList:Sum("INC", cfg, not skillModList:Flag(cfg, "PinBuildupInsteadOf"..ailment.."Buildup") and "Enemy"..ailment.."Buildup", "EnemyImmobilisationBuildup")
-			local more = skillModList:More(cfg, "Enemy"..ailment.."Buildup", "EnemyImmobilisationBuildup") * calcLib.mod(enemyDB, nil, ailment.."Buildup", "ImmobilisationBuildup", ailment == "HeavyStun" and "StunBuildup")
-			local poiseBuildup = data.gameConstants[ailment .. "DamageScale"] / enemyPoiseThreshold * (1 + inc / 100) * more * 100
+			local function calcPoiseBuildup(hitCfg)
+				local inc = skillModList:Sum("INC", hitCfg, not skillModList:Flag(hitCfg, "PinBuildupInsteadOf"..ailment.."Buildup") and "Enemy"..ailment.."Buildup", "EnemyImmobilisationBuildup")
+				local more = skillModList:More(hitCfg, "Enemy"..ailment.."Buildup", "EnemyImmobilisationBuildup") * calcLib.mod(enemyDB, nil, ailment.."Buildup", "ImmobilisationBuildup", ailment == "HeavyStun" and "StunBuildup")
+				return data.gameConstants[ailment .. "DamageScale"] / enemyPoiseThreshold * (1 + inc / 100) * more * 100
+			end
+			local poiseBuildup = calcPoiseBuildup(cfg)
+			local critBuildup = calcPoiseBuildup(critCfg)
 			local minHit = hitMin * poiseBuildup
 			local maxHit = hitMax * poiseBuildup
 			local hitPoiseBuildup = hitAvg * poiseBuildup
-			local minCrit = critMin * poiseBuildup
-			local maxCrit = critMax * poiseBuildup
-			local critPoiseBuildup = critAvg * poiseBuildup
-			local totalAvgPoiseBuildup = poiseAvg * poiseBuildup
+			local minCrit = critMin * critBuildup
+			local maxCrit = critMax * critBuildup
+			local critPoiseBuildup = critAvg * critBuildup
+			local totalAvgPoiseBuildup = hitPoiseBuildup * (1 - critPortion) + critPoiseBuildup * critPortion
 
 			if skillFlags.hit and not skillFlags.fakeHit and not skillModList:Flag(cfg, "Cannot"..ailment) then
 				globalOutput[ailment .. "BuildupAvg"] = totalAvgPoiseBuildup
@@ -6003,7 +6244,7 @@ function calcs.offence(env, actor, activeSkill)
 				critElementalAilmentChance = critElementalAilmentChance + otherFlammability
 			end
 
-			if skillFlags.hit and not (skillFlags.fakeHit and ailment == "Shock") and not skillModList:Flag(cfg, "Cannot"..ailment) then
+			if skillFlags.hit and allowsAilment(ailment) and not skillModList:Flag(cfg, "Cannot"..ailment) then
 				output[ailment.."ChanceOnHit"] = m_min(100, hitElementalAilmentChance)
 				output[ailment.."ChanceOnCrit"] = m_min(100, critElementalAilmentChance)
 			else
@@ -6107,7 +6348,16 @@ function calcs.offence(env, actor, activeSkill)
 					local incDur = skillModList:Sum("INC", cfg, "Enemy"..ailment.."Duration", "EnemyElementalAilmentDuration", "EnemyAilmentDuration") + enemyDB:Sum("INC", nil, "Self"..ailment.."Duration", "SelfElementalAilmentDuration", "SelfAilmentDuration")
 					local moreDur = skillModList:More(cfg, "Enemy"..ailment.."Duration", "EnemyElementalAilmentDuration", "EnemyAilmentDuration") * enemyDB:More(nil, "Self"..ailment.."Duration", "SelfElementalAilmentDuration", "SelfAilmentDuration")
 					output[ailment.."Duration"] = ailmentData[ailment].duration * (1 + incDur / 100) * moreDur * debuffDurationMult
-					output[ailment.."EffectMod"] = calcLib.mod(skillModList, cfg, "Enemy"..ailment.."Magnitude", "AilmentMagnitude") * calcLib.mod(enemyDB, cfg, "Self"..ailment.."Magnitude", "AilmentMagnitude")
+					local hitMagnitude = calcLib.mod(skillModList, cfg, "Enemy"..ailment.."Magnitude", "AilmentMagnitude")
+					local critMagnitude = calcLib.mod(skillModList, critCfg, "Enemy"..ailment.."Magnitude", "AilmentMagnitude")
+					-- Average over the ailments inflicted by non-crits and by crits
+					local averageMagnitude = calcAilmentDamage(ailment, output.CritChance, hitMagnitude, critMagnitude, true)
+					if globalBreakdown and hitMagnitude ~= critMagnitude then
+						t_insert(globalBreakdown[ailment.."EffectMod"], s_format("x %.2f ^8(magnitude from non-crits)", hitMagnitude))
+						t_insert(globalBreakdown[ailment.."EffectMod"], s_format("x %.2f ^8(magnitude from crits)", critMagnitude))
+						t_insert(globalBreakdown[ailment.."EffectMod"], s_format("= x %.2f ^8(average per %s inflicted)", averageMagnitude, ailment))
+					end
+					output[ailment.."EffectMod"] = averageMagnitude * calcLib.mod(enemyDB, cfg, "Self"..ailment.."Magnitude", "AilmentMagnitude")
 					if breakdown then
 						local maximum = globalOutput["Maximum"..ailment] or ailmentData[ailment].max
 						local current = m_max(m_min(globalOutput["Current"..ailment] or 0, maximum), 0)
@@ -6201,7 +6451,7 @@ function calcs.offence(env, actor, activeSkill)
 		else
 			output.EnemyStunThresholdMod = 1 - enemyStunThresholdRed / 100
 		end
-		local base = skillData.baseStunDuration or 0.35
+		local base = skillData.baseStunDuration or data.misc.EnemyStunBaseDuration
 		local incDur = skillModList:Sum("INC", cfg, "EnemyStunDuration")
 		local incDurCrit = skillModList:Sum("INC", cfg, "EnemyStunDurationOnCrit")
 		local moreDur = skillModList:More(cfg, "EnemyStunDuration")
@@ -6320,9 +6570,10 @@ function calcs.offence(env, actor, activeSkill)
 
 	-- Combine secondary effect stats
 	if isAttack then
+		combineStat("PoisonDPSUnmitigated", "CHANCE_AILMENT", "PoisonStacks")
 		for _, ailment in ipairs({"Bleed", "Poison", "Ignite"}) do
 			combineStat(ailment.."Chance", "AVERAGE")
-			combineStat(ailment.."DPS", "CHANCE_AILMENT", ailment.."Chance")
+			combineStat(ailment.."DPS", "CHANCE_AILMENT", ailment.."Stacks")
 			if skillFlags[ailment:lower() .. "CanStack"] then
 				combineStat(ailment.."Damage", "CHANCE", ailment.."Chance")
 				combineStat("Total"..ailment.."DPS", "DPS")
@@ -6568,12 +6819,6 @@ function calcs.offence(env, actor, activeSkill)
 			output.CausticGroundDPS = m_max(output.CausticGroundDPS or 0, output.TotalDotInstance)
 			output.CausticGroundFromPoison = false
 		end
-	elseif skillModList:Flag(nil, "dotIsCorruptingBlood") then
-		output.TotalDot = 0
-		output.TotalDotCalcSection = output.TotalDotInstance
-		if not output.CorruptingBloodDPS or output.CorruptingBloodDPS < output.TotalDotInstance then
-			output.CorruptingBloodDPS = m_max(output.CorruptingBloodDPS or 0, output.TotalDotInstance)
-		end
 	else
 		if skillModList:Flag(nil, "DotCanStackAsTotems") and skillFlags.totem then
 			skillFlags.DotCanStack = true
@@ -6818,7 +7063,6 @@ function calcs.offence(env, actor, activeSkill)
 		+ (output.TotalIgniteDPS or output.IgniteDPS or 0)
 		+ (output.BurningGroundDPS or 0)
 		+ (output.TotalBleedDPS or output.BleedDPS or 0)
-		+ (output.CorruptingBloodDPS or 0)
 		+ (output.DecayDPS or 0)
 
 	output.TotalDotDPS = m_min(TotalDotDPS, data.misc.DotDpsCap)

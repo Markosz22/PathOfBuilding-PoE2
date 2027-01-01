@@ -1,0 +1,1310 @@
+{
+ "pin": "fcd1c1804309f949c2f6d117757f3b172666729e",
+ "covered": {
+  "src/Modules/CalcDefence.lua": [
+   "calcs.defence",
+   "calcs.buildDefenceEstimations"
+  ],
+  "src/Modules/CalcOffence.lua": [
+   "calcs.offence"
+  ],
+  "src/Modules/CalcTriggers.lua": [
+   "calcs.hasTriggerConfig",
+   "calcs.isLivingLightningSkill",
+   "calcs.canTriggerLivingBolt"
+  ],
+  "src/Modules/CalcPerform.lua": [
+   "calcs.purpleFlameChaosGainPerFlame",
+   "calcs.getSkillBuffs"
+  ]
+ },
+ "sections": [
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "D-a/helpers",
+   "lines": [
+    1,
+    156
+   ],
+   "first": [
+    "-- Path of Building"
+   ],
+   "last": [
+    "---@param activeSkill table"
+   ],
+   "digest": "6cac886b3940efdc167bb7fa7078ca446d6eacd7b50fb8aa7858448c34c442c0",
+   "rust": "calc/defence:hit_chance calc/defence:monster_hit_chance calc/defence:deflect_chance calc/defence:armour_reduction_f calc/defence:armour_reduction calc/defence:do_actor_life_mana_spirit calc/defence:do_actor_nightguard calc/defence_recovery:damage_reductions"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "D-a/reservation",
+   "lines": [
+    157,
+    395
+   ],
+   "first": [
+    "function calcs.getActiveSkillCount(activeSkill)"
+   ],
+   "last": [
+    "---@return table of taken damage parts, and number, sum of damages"
+   ],
+   "digest": "0d5558e63254bc4c405414c97a7d3420a8d6cdb8fb80da129f3b5ca8acb69044",
+   "rust": "calc/defence:do_actor_life_mana_spirit_reservation calc/defence:reserve"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "E-b/taken",
+   "lines": [
+    396,
+    802
+   ],
+   "first": [
+    "function calcs.applyDmgTakenConversion(activeSkill, output, breakdown, sourceType, baseDmg)"
+   ],
+   "last": [
+    "\treturn breakdownTable",
+    "end",
+    ""
+   ],
+   "digest": "67df831d0308771011ee220b4942486cc86ddf0b16e70eec9a964aa3b5f257f8",
+   "rust": "calc/ehp/taken:apply_dmg_taken_conversion calc/ehp/taken:damage_mitigation_multiplier calc/ehp/taken:taken_hit_from_damage calc/ehp/taken:reduce_pools calc/ehp/pools:life_hit_pool ehp:hit"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "D-c/recoup",
+   "lines": [
+    803,
+    817
+   ],
+   "first": [
+    "local function calcRecoup(output, breakdown, modDB, recoup, recoupType, damageType)"
+   ],
+   "last": [
+    "\t\t\tbreakdown[damageType .. recoupType .. \"Recoup\"] = { s_format(\"%d%% over %d seconds\", output[damageType .. recoupType .. \"Recoup\"], (modDB:Flag(nil, \"4Second\" .. recoupType .. \"Recoup\") or modDB:Flag(nil, \"4SecondRecoup\")) and 4 or 8) }",
+    "\t\tend",
+    "\tend",
+    "end"
+   ],
+   "digest": "390a8a00bf3b83022a756c3fe97f658cbe3a02b43a6d091df56ada802ce5c395",
+   "rust": "calc/defence_recovery:calc_recoup"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "D-a/main",
+   "lines": [
+    818,
+    1108
+   ],
+   "first": [
+    "-- Performs all ingame and related defensive calculations"
+   ],
+   "last": [
+    "\t\toutput.SpellProjectileBlockChance = 0",
+    "\tend"
+   ],
+   "digest": "affec987b1f18c8ebeab5e8393fc1febb97f64f9537e530a7aacd959b2651d4a",
+   "rust": "calc/defence:until_block calc/defence:armour_items calc/defence:max_resistance_conversion calc/defence:resistance_conversion calc/defence:melding_of_the_flesh calc/defence:resistances calc/defence:block"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "D-b/main",
+   "lines": [
+    1109,
+    1711
+   ],
+   "first": [
+    "\tdo",
+    "\t\tfor _, blockType in ipairs({\"BlockChance\", \"ProjectileBlockChance\", \"SpellBlockChance\", \"SpellProjectileBlockChance\"}) do"
+   ],
+   "last": [
+    "\tcalcs.doActorNightguard(actor)",
+    ""
+   ],
+   "digest": "466b5059f5e6113bd22b71a09e3cd1ddf2ab9db69a1b89a505c198f65dad3f62",
+   "rust": "calc/primary:primary_defences calc/primary:effective_block calc/primary:recharge_and_resist_increases calc/primary:gear calc/primary:convert_resources calc/primary:resources calc/primary:factors calc/primary:after_conversion calc/primary:enemy_accuracy calc/primary:evade calc/primary:deflect calc/primary:suppression calc/primary:dodge calc/primary:enemy_skill_time calc/primary:luck calc/primary:apply_luck"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "D-c/main",
+   "lines": [
+    1712,
+    2100
+   ],
+   "first": [
+    "\t-- Stormweaver's Force of Will adds effect per max mana. Needs to happen before mana regen is calculated"
+   ],
+   "last": [
+    "\t\toutput[\"Self\"..ailment..\"Effect\"] = calcLib.mod(modDB, nil, \"Self\"..ailment..\"Effect\") * (modDB:Flag(nil, \"Condition:\"..ailment..\"edSelf\") and calcLib.mod(modDB, nil, \"Enemy\"..ailment..\"Magnitude\", \"AilmentMagnitude\") or calcLib.mod(enemyDB, nil, \"Enemy\"..ailment..\"Magnitude\", \"AilmentMagnitude\")) * 100",
+    "\tend",
+    "end"
+   ],
+   "digest": "509aa594883962bea860cb80c6a6d561285b110ff5a92a6b242c6bcf632cc7ba",
+   "rust": "calc/defence_recovery:recovery_and_avoidance calc/defence_recovery:arcane_surge calc/defence_recovery:recovery_rates calc/defence_recovery:regeneration calc/defence_recovery:energy_shield_recharge calc/defence_recovery:recoup calc/defence_recovery:add_to_shield_recoup calc/defence_recovery:damage_reduction calc/defence_recovery:movement calc/defence_recovery:recovery_on_block calc/defence_recovery:damage_avoidance calc/defence_recovery:ailment_avoidance calc/defence_recovery:ailment_threshold calc/defence_recovery:effects_on_self calc/defence_recovery:ailments_on_self"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "E-b/simulate",
+   "lines": [
+    2101,
+    2269
+   ],
+   "first": [
+    "",
+    "-- function that iteratively reduces pools until life hits 0 to determine the number of hits it would take with given damage to die"
+   ],
+   "last": [
+    "\treturn m_max(numHits, 0)",
+    "end"
+   ],
+   "digest": "51977a3d820862a1d8a556823ce855b24cbe0b912f30d450daade43611181ed5",
+   "rust": "calc/ehp/hits:number_of_hits_to_die calc/ehp/hits:simulation ehp:simulate"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "E-a/main",
+   "lines": [
+    2270,
+    2802
+   ],
+   "first": [
+    "-- Performs all extra defensive calculations ( eg EHP, maxHit )"
+   ],
+   "last": [
+    "\t\t\t\tt_insert(breakdown[damageType..\"TakenReflectMult\"], s_format(\"= %.3f\", finalReflect))",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend",
+    ""
+   ],
+   "digest": "bf85771f13fa70d4209816ea33067f462cddd0242cca3a3a7c83c448087af7ab",
+   "rust": "calc/ehp/damage:damage calc/ehp/damage:not_hit_chances calc/ehp/damage:enemy_damage calc/ehp/damage:enemy_crit calc/ehp/damage:damage_shifts calc/ehp/damage:taken_multipliers calc/ehp/damage:taken_hits calc/ehp/damage:resist calc/ehp/damage:effective_applied_armour calc/ehp/damage:taken_flat calc/ehp/damage:after_reduction_multi"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "E-b/main",
+   "lines": [
+    2803,
+    3524
+   ],
+   "first": [
+    "\t-- stun"
+   ],
+   "last": [
+    "\t\t\t\t\ts_format(\"= %.2f seconds ^8(total time it would take to die)\", output[\"EHPSurvivalTime\"]),",
+    "\t\t\t\t}",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend",
+    ""
+   ],
+   "digest": "2bf1ebd4f8cfb11dd8990878c4e90130f8498a040131161ed69a645e3451efed",
+   "rust": "calc/ehp/pools:pools calc/ehp/pools:stun calc/ehp/pools:life_recoverable calc/ehp/pools:prevented_life_loss calc/ehp/pools:energy_shield_bypass calc/ehp/pools:mind_over_matter calc/ehp/pools:life_with_mana calc/ehp/pools:guard calc/ehp/pools:aegis calc/ehp/pools:allies calc/ehp/pools:companions calc/ehp/pools:vaal_arctic_armour calc/ehp/pools:total_pools calc/ehp/hits:hits calc/ehp/hits:mitigated_hits"
+  },
+  {
+   "file": "src/Modules/CalcDefence.lua",
+   "name": "E-c/main",
+   "lines": [
+    3525,
+    4478
+   ],
+   "first": [
+    "\t-- recoup"
+   ],
+   "last": [
+    "return calcs"
+   ],
+   "digest": "f5f300b7a9f4d64b0f7182b47d35ff49addb9555df3df3861aad58a3b6c12092",
+   "rust": "calc/ehp/recovery:recovery_and_maximum_hits calc/ehp/recovery:recoup calc/ehp/recovery:life_loss_over_time calc/ehp/recovery:net_recoup calc/ehp/recovery:build_degen calc/ehp/recovery:degen_parts calc/ehp/recovery:drain calc/ehp/recovery:enemy_ailment_chances calc/ehp/recovery:enemy_degen calc/ehp/recovery:ailment_base calc/ehp/recovery:comprehensive_net_regen calc/ehp/max_hits:pvp calc/ehp/max_hits:maximum_hits calc/ehp/max_hits:total_hit_pools calc/ehp/max_hits:maximum_hit calc/ehp/max_hits:maximum_part calc/ehp/max_hits:smoothed calc/ehp/max_hits:dot_ehp"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-c/head",
+   "lines": [
+    1,
+    685
+   ],
+   "first": [
+    "-- Path of Building"
+   ],
+   "last": [
+    "---@param activeSkill ActiveSkill"
+   ],
+   "digest": "d99f1bfa4d08c3341dfaaee4c65fdc57bc2afcf5588acd9a6f1b131172d9bf40",
+   "rust": "calc/offence_head:area_mod calc/offence_head:radius calc/offence_head:tertiary_radius calc/offence_head:skill_cooldown calc/offence_head:warcry_cast_time calc/offence_head:buff_expiration calc/offence_head:mine_duration calc/offence_head:skill_duration calc/offence_head:damage_conversion calc/offence_head:damage_gain calc/offence_head:base_hit calc/offence_head:damage_ranges calc/offence_head:damage calc/offence_head:roll_hit calc/offence_head:effective_roll calc/offence_head:instance_roll calc/offence_head:leech_percent calc/offence_head:has_leech_source calc/offence_head:hand_leech calc/offence_head:pooled_leech",
+   "lua": "selfHitHandlers (damage taken from own hits), calcPenResist, calcHitResist and calcs.mitigateHit (hit.rs has pob_mitigate_hit, without a typed caller), calcs.addLeech (hit.rs has pob_add_leech, without a typed caller), calcRadiusBreakpoints and setMoltenStrikeTertiaryRadiusBreakdown (breakdowns only, which are refused)"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-a/main",
+   "lines": [
+    686,
+    1587
+   ],
+   "first": [
+    "function calcs.offence(env, actor, activeSkill)"
+   ],
+   "last": [
+    "\trunSkillFunc(\"preSkillTypeFunc\")",
+    ""
+   ],
+   "digest": "3cc37345f10f4a97ebf5308b03ec460d90c8478d1aea2a4243b7b9dde5ef1fd6",
+   "rust": "calc/offence:prepare"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-b/main",
+   "lines": [
+    1588,
+    2636
+   ],
+   "first": [
+    "\t-- Calculate skill type stats"
+   ],
+   "last": [
+    "\trunSkillFunc(\"preDamageFunc\")",
+    ""
+   ],
+   "digest": "6851c4121de3a37dcf43dbaf27e4adc75c80ad268bd90ca197fd81798edd9496",
+   "rust": "calc/offence_use:use_skill"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-c/main",
+   "lines": [
+    2637,
+    2934
+   ],
+   "first": [
+    "\t-- Handle corpse and enemy explosions"
+   ],
+   "last": [
+    "\tlocal storedSustainedTraumaBreakdown = { }"
+   ],
+   "digest": "791d10b4402da0f694baaa2592272408dafdead3dc4a0af8ca9965fce62bbc11",
+   "rust": "calc/offence_damage:start_damage"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-d/main",
+   "lines": [
+    2935,
+    4079
+   ],
+   "first": [
+    "\t-- Calculate how often you hit (speed, accuracy, block, etc)"
+   ],
+   "last": [
+    "\t\t\tactiveSkill.activeEffect.grantedEffect.explosiveArrowFunc(activeSkill, output, globalOutput, globalBreakdown, env)",
+    "\t\tend",
+    ""
+   ],
+   "digest": "dc5ca75e01ec9d24df07c81203024a454b51458d56370f7b159b6c6196182f14",
+   "rust": "calc/offence_speed:speed calc/offence_exert:exerts"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-e/main",
+   "lines": [
+    4080,
+    5457
+   ],
+   "first": [
+    "\t\t-- Calculate crit chance, crit multiplier, and their combined effect"
+   ],
+   "last": [
+    "\t-- Leech (combined) end"
+   ],
+   "digest": "261e93febff8bacb7bbaae8945b0399da0e360989a204ece5d0378858f24c0f3",
+   "rust": "calc/offence_crit:damage_passes calc/offence_crit:crit calc/offence_crit:damage_effects calc/offence_hit:hits calc/offence_hit:leech calc/offence_hit:gains calc/offence_hit:pass_dps calc/offence_hit:combine_damage"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-f/main",
+   "lines": [
+    5458,
+    6594
+   ],
+   "first": [
+    "",
+    "\tlocal ailmentData = data.nonDamagingAilment"
+   ],
+   "last": [
+    "\t\t\t\toutput.BurningGroundFromIgnite = false",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend",
+    ""
+   ],
+   "digest": "ec3a99f628e4eb38682c5f1a07880eb91ef7a607ca16c16e8eac0c151895f7e7",
+   "rust": "calc/offence_ailment:ailments"
+  },
+  {
+   "file": "src/Modules/CalcOffence.lua",
+   "name": "O-g/main",
+   "lines": [
+    6595,
+    7000
+   ],
+   "first": [
+    "\t-- Calculate skill DOT components"
+   ],
+   "last": [
+    "\toutput.CombinedDPS = output.CombinedDPS * bestCull * output.ReservationDpsMultiplier",
+    "end"
+   ],
+   "digest": "71268e20b8d367bfcaed30c589bbd0eb55adc79cfbd1571e6df12be0720c2b0f",
+   "rust": "calc/offence_dot:skill_dots"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Merge",
+   "lines": [
+    41,
+    65
+   ],
+   "first": [
+    "-- Merge an instance of a buff, taking the highest value of each modifier"
+   ],
+   "last": [
+    "\t\t\tt_insert(dest, mod)",
+    "\t\tend",
+    "\tend",
+    "end",
+    ""
+   ],
+   "digest": "ab50240b8ebf9de187767488e690a6ce15aefad4bcad4e6a321139a1daea6c12",
+   "rust": "calc/buffs/rows:merge calc/buffs/rows:matches"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/SkillBuffs",
+   "lines": [
+    66,
+    131
+   ],
+   "first": [
+    "local function canReceiveRemnantBuffs(minion)"
+   ],
+   "last": [
+    "\treturn buffs",
+    "end"
+   ],
+   "digest": "08661b4bbed10802f20678a4ef59d584a7f811150e22cc6c94bc2d265ddd381b",
+   "rust": "calc/buffs:purple calc/buffs/effects:collect"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/legacies",
+   "lines": [
+    134,
+    210
+   ],
+   "first": [
+    "local legacies = {"
+   ],
+   "last": [
+    "}"
+   ],
+   "digest": "42901e8259cf3981d7a23f5e3436abb457a2918ff41995f7714f43b3a32cfac2",
+   "rust": null
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/decay",
+   "lines": [
+    214,
+    344
+   ],
+   "first": [
+    "local decayDataKeys = { decayPerSecond = true, decayRemovedPerSecond = true }"
+   ],
+   "last": [
+    "\t\t\t}",
+    "\t\tend",
+    "\tend",
+    "end",
+    ""
+   ],
+   "digest": "4a9d87c34de1fb845a1bf8ad6c92462ef4c55df0e6fde772f1eb3b152ddd0d91",
+   "rust": "calc/start/closing:do_decay"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/mergeKeystones",
+   "lines": [
+    347,
+    357
+   ],
+   "first": [
+    "local function mergeKeystones(env)"
+   ],
+   "last": [
+    "\t\t\tend",
+    "\t\tend",
+    "\tend",
+    "end"
+   ],
+   "digest": "b1f990a43c1cce7c873bc4ac382efb3783a3a0bfb8298c9e3bcdb3d8fc769634",
+   "rust": "calc/start:merge_keystones"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/weaponStats",
+   "lines": [
+    361,
+    380
+   ],
+   "first": [
+    "local function addWeaponBaseStats(actor)"
+   ],
+   "last": [
+    "\t\t\toutput[\"AccuracyOnWeapon \" .. i] = actor.itemList[\"Weapon \" .. i].baseModList:Sum(\"BASE\", nil, \"Accuracy\")",
+    "\t\tend",
+    "\tend",
+    "end"
+   ],
+   "digest": "7dcc3d02186ef3c36c78c897c8e98c3dd9f765949cdcf7d93f70069659190fab",
+   "rust": "calc/start/attributes:base_stats"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/exposureSource",
+   "lines": [
+    382,
+    399
+   ],
+   "first": [
+    "local function hasActiveSkillExposureSource(activeSkill, modName)"
+   ],
+   "last": [
+    "\t\t\treturn true",
+    "\t\tend",
+    "\tend",
+    "\treturn false",
+    "end"
+   ],
+   "digest": "619f39ed4705d0899238ee7e5f4b5b579d3dd3385399099a1d276a0eac95f663",
+   "rust": "calc/start/attributes:exposure_source"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/buffRadius",
+   "lines": [
+    403,
+    431
+   ],
+   "first": [
+    "local function calcBuffRadius(actor, key)"
+   ],
+   "last": [
+    "\t\t\tt_insert(actor.breakdown[modKey], s_format(\" = %.1fm\", scaledRadius / 10))",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "dae4a877352242b30bd6989101dce93eb25292854d789441a858f67d35117fb1",
+   "rust": "calc/start/attributes:buff_radius"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/attributes",
+   "lines": [
+    433,
+    460
+   ],
+   "first": [
+    "local function calculateAttributes(modDB, output, breakdown, condList)"
+   ],
+   "last": [
+    "\t\tcondList[\"DexSingleHighestAttribute\"] = output.Dex > output.Str and output.Dex > output.Int",
+    "\tend",
+    "end"
+   ],
+   "digest": "a44759328e14013555a32702b475171cbce60ce1bc00b3660dd13d080793506e",
+   "rust": "calc/start/attributes:calculate"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/conditions",
+   "lines": [
+    464,
+    731
+   ],
+   "first": [
+    "local function doActorAttribsConditions(env, actor)"
+   ],
+   "last": [
+    "\tcondList[\"Surrounded\"] = surroundedMinimum == 1 and output.SurroundedRadius >= enemyDistance",
+    "end"
+   ],
+   "digest": "aaf897e0dd3d5e2110c597240b35aad849b1af5abed482f00607c0c584273f8b",
+   "rust": "calc/start/attributes:attributes calc/start/attributes:equipment calc/start/attributes:hold calc/start/attributes:main_skill calc/start/attributes:alternate_ailments calc/start/attributes:shrines calc/start/attributes:bonuses"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/CursePriority",
+   "lines": [
+    734,
+    764
+   ],
+   "first": [
+    "local function determineCursePriority(curseName, activeSkill)"
+   ],
+   "last": [
+    "\treturn basePriority + socketPriority + slotPriority + sourcePriority",
+    "end"
+   ],
+   "digest": "1cb9c05c8c4df4c583a9b29393926d6122bbbff73763207070a96f44459bd56d",
+   "rust": "calc/buffs/effects:priority"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "P-a/enemyModifiers",
+   "lines": [
+    765,
+    786
+   ],
+   "first": [
+    "",
+    "---@param actor Actor",
+    "---@param clearCache? boolean"
+   ],
+   "last": [
+    "-- Process enemy modifiers and other buffs",
+    "---@param env Env",
+    "---@param actor Actor"
+   ],
+   "digest": "d4c16b65bf1e5f242f35c50f74a742d2976185fb5a8094656c9581f3c5a9e055",
+   "rust": "calc/perform/enemy:apply_enemy_modifiers calc/start:apply_enemy_modifiers"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "P-a/misc",
+   "lines": [
+    787,
+    1097
+   ],
+   "first": [
+    "local function doActorMisc(env, actor)"
+   ],
+   "last": [
+    "-- Process charges",
+    "---@param env Env",
+    "---@param actor Actor"
+   ],
+   "digest": "e318755b4e9b56b9f5b186a5e0d3122206a369c068fdb15f964f568ef1a64946",
+   "rust": "calc/perform/misc:do_actor_misc calc/start/misc:do_actor_misc calc/start/misc:fortify calc/start/misc:satiated calc/start/misc:buffs calc/start/misc:elusive calc/start/misc:debuffs calc/start/misc:ailments calc/start/misc:rage calc/start/misc:others"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "P-a/charges",
+   "lines": [
+    1098,
+    1256
+   ],
+   "first": [
+    "local function doActorCharges(env, actor)"
+   ],
+   "last": [
+    "---@return number"
+   ],
+   "digest": "4456e7c8fbc22d69994a2b9db7c366df26dc99b708cf200a94c4ab1aee5e9c2a",
+   "rust": "calc/perform/charges:do_actor_charges calc/start/charges:do_actor_charges"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "P-a/actionSpeed",
+   "lines": [
+    1257,
+    1279
+   ],
+   "first": [
+    "function calcs.actionSpeedMod(actor)"
+   ],
+   "last": [
+    "\treturn actionSpeedMod",
+    "end"
+   ],
+   "digest": "6a26ec1ec97de73603c83848a08ba2375710f1643ed7ca3db818328d23ccab3c",
+   "rust": "calc/defence:action_speed_mod"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/opening",
+   "lines": [
+    1429,
+    1512
+   ],
+   "first": [
+    "function calcs.perform(env, skipEHP)"
+   ],
+   "last": [
+    "\t\t\t\tmodDB:NewMod(conditionName, \"FLAG\", true, \"Abyssal Wasting\")",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "a52aaccef3c3167bab50da3d606c638c94be2f10ac87f103fd37bcce683d32e5",
+   "rust": "calc/start:opening"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/skills",
+   "lines": [
+    1514,
+    1682
+   ],
+   "first": [
+    "\tlocal minionTypeCount, undeadMinionTypeCount, ammoTypeCount, grenadeTypeCount = 0, 0, 0, 0"
+   ],
+   "last": [
+    "\t\tmodDB.conditions[\"OnlyMinion\"] = true",
+    "\tend"
+   ],
+   "digest": "2a39b7eec974a8b15faf3515e9d3404bb0aa60020fc4a283aa44734ce4a946ca",
+   "rust": "calc/start/skills:skills calc/start/skills:totem"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/gear",
+   "lines": [
+    1684,
+    1805
+   ],
+   "first": [
+    "\t-- Special Rarity / Quantity Calc for Bisco's"
+   ],
+   "last": [
+    "\t\t\t\t\tmodDB:NewMod(entry.stat, entry.type, value, \"Mageblood\")",
+    "\t\t\t\tend",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "c2795726ce63f47cbfe7db29a82000169cd766a35e55e5a76cb0d81b2de47555",
+   "rust": "calc/start/gear:gear calc/start/gear:slot_effects calc/start/gear:mageblood"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/flasks",
+   "lines": [
+    1807,
+    2039
+   ],
+   "first": [
+    "\tlocal effectInc = modDB:Sum(\"INC\", {actor = \"player\"}, \"FlaskEffect\")"
+   ],
+   "last": [
+    "\t\toutput.CharmEffect = effectInc",
+    "\tend"
+   ],
+   "digest": "96a31edaab993ebdd1a2a17092c52fef5ffb527ae425d1933f85ecc4c3999dbb",
+   "rust": "calc/start/flasks:prepare calc/start/flasks:guard calc/start/flasks:recovered calc/start/flasks:conditions calc/start/flasks:merge_flasks"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/charms",
+   "lines": [
+    2042,
+    2121
+   ],
+   "first": [
+    "\tlocal function calcCharmMods(item, baseName, buffModList, modList, charmBuffs, charmBuffsPerBase)"
+   ],
+   "last": [
+    "\t\tmergeKeystones(env)",
+    "\tend"
+   ],
+   "digest": "063445173fd2472dd483c29967d4a5ec68ab582d76b9eec95b194ea4f8ba54c2",
+   "rust": "calc/start/flasks:merge_charms"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/actors",
+   "lines": [
+    2123,
+    2143
+   ],
+   "first": [
+    "\t-- Calculate attributes"
+   ],
+   "last": [
+    "\t\tdoActorAttribsConditions(env, env.minion)",
+    "\tend"
+   ],
+   "digest": "a9e30547c845682589b3091b3b7702e7c9374fb343079a20574b8651c0c272ef",
+   "rust": "calc/start:perform"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/requirements",
+   "lines": [
+    2145,
+    2250
+   ],
+   "first": [
+    "\t-- Process attribute requirements"
+   ],
+   "last": [
+    "\t\t\t\t\toutput[checkedAttributeStr..\"String\"] = out.val > (gemAttributeRequirementsSatisfiedByHighestAttribute and out.source == \"Gem\" and highestAttributeValue or checkedAttributeValue) and colorCodes.NEGATIVE..(out.val) or out.val",
+    "\t\t\t\tend",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "225bf1909800d4f69a7b24cf3b0896cf8cc6cb783080067cf475aea7a22d1487",
+   "rust": "calc/start/requirements:requirements"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Prelude",
+   "lines": [
+    2252,
+    2291
+   ],
+   "first": [
+    "\t-- Calculate number of active heralds and auras affecting self"
+   ],
+   "last": [
+    "\t\t\tmodDB:NewMod(\"RageRegen\", \"INC\", mod.value, mod.source, mod.flags, mod.keywordFlags, unpack(mod))",
+    "\t\tend",
+    "\tend",
+    ""
+   ],
+   "digest": "eecbeda11c90135c1bd4febba0e57b7040d50a212299da105c160027f5579445",
+   "rust": "calc/buffs:prelude calc/buffs:increment"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Setup",
+   "lines": [
+    2292,
+    2398
+   ],
+   "first": [
+    "\t-- Combine buffs/debuffs"
+   ],
+   "last": [
+    "\tlocal minionCanReceiveRemnantBuffs = canReceiveRemnantBuffs(env.minion)"
+   ],
+   "digest": "6e1f42be482d0070def669c85cbb32f4e41bc3da22844679b9b1ccca7031c0ec",
+   "rust": "calc/buffs/effects:collect"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/BuffGuard",
+   "lines": [
+    2399,
+    2473
+   ],
+   "first": [
+    "\tfor _, activeSkill in ipairs(env.player.activeSkillList) do",
+    "\t\tlocal skillFlags",
+    "\t\tif env.mode == \"CALCS\" then",
+    "\t\t\tskillFlags = activeSkill.activeEffect.statSetCalcs.skillFlags",
+    "\t\telse",
+    "\t\t\tskillFlags = activeSkill.activeEffect.statSet.skillFlags",
+    "\t\tend",
+    "\t\tlocal skillModList = activeSkill.skillModList"
+   ],
+   "last": [
+    "\t\t\t\t\t\tmergeBuff(srcList, guards, buff.name)",
+    "\t\t\t\t\tend",
+    "\t\t\t\tend"
+   ],
+   "digest": "f1fa209cdf54ffb0681b2505c44c6f4a1402c169e341bf6974bcce495d6f0daa",
+   "rust": "calc/buffs/effects:collect calc/buffs/effects:buff_effect"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Warcry",
+   "lines": [
+    2474,
+    2564
+   ],
+   "first": [
+    "\t\t\telseif buff.type == \"Warcry\" then"
+   ],
+   "last": [
+    "\t\t\t\t\t\t\tbuffExports[\"Warcry\"][buff.name] = { effectMult = (1 + inc / 100) * more * uptime, modList = newModList }",
+    "\t\t\t\t\t\tend",
+    "\t\t\t\t\tend",
+    "\t\t\t\tend"
+   ],
+   "digest": "695c5fc6bb348e9196cf334582d6f91057553233b89a53b22026961ca5541707",
+   "rust": "calc/buffs/effects:warcry"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Aura",
+   "lines": [
+    2565,
+    2699
+   ],
+   "first": [
+    "\t\t\telseif buff.type == \"Aura\" then"
+   ],
+   "last": [
+    "\t\t\t\t\t\t\tmergeBuff(newModList, debuffs, buff.name)",
+    "\t\t\t\t\t\tend",
+    "\t\t\t\t\tend",
+    "\t\t\t\tend"
+   ],
+   "digest": "c25e27c0a2794927aed3581d50370c32b286db7ccd3a666207a6eb95038e45f6",
+   "rust": "calc/buffs/effects:aura calc/buffs/effects:extras calc/buffs/effects:strength"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Debuff",
+   "lines": [
+    2700,
+    2768
+   ],
+   "first": [
+    "\t\t\telseif buff.type == \"Debuff\" or buff.type == \"AuraDebuff\" then"
+   ],
+   "last": [
+    "\t\t\t\t\tmergeBuff(srcList, debuffs, buff.name)",
+    "\t\t\t\tend"
+   ],
+   "digest": "0374d4edd231047229f821c0500688b59cb1b223d34f66a567a68a664f540897",
+   "rust": "calc/buffs/effects:debuff"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Curse",
+   "lines": [
+    2769,
+    2817
+   ],
+   "first": [
+    "\t\t\telseif buff.type == \"Curse\" or buff.type == \"CurseBuff\" then"
+   ],
+   "last": [
+    "\t\t\t\t\tt_insert(curses, curse)",
+    "\t\t\t\tend"
+   ],
+   "digest": "20c24cf1b59915b74ca5cbdfb8a156745ae1a6677a996d380a2838efbc797601",
+   "rust": "calc/buffs/effects:curse"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/LinkAndFlags",
+   "lines": [
+    2818,
+    2891
+   ],
+   "first": [
+    "\t\t\telseif buff.type == \"Link\" then"
+   ],
+   "last": [
+    "\t\t\t\t\tend",
+    "\t\t\t\t\tbreak",
+    "\t\t\t\tend",
+    "\t\t\tend",
+    "\t\tend"
+   ],
+   "digest": "843ab032f81197dc9b538ac2bc708b94779871b76709686510fb47a4de978997",
+   "rust": "calc/buffs/effects:collect"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Minions",
+   "lines": [
+    2892,
+    3104
+   ],
+   "first": [
+    "\t\tif activeSkill.minion and activeSkill.minion.activeSkillList then"
+   ],
+   "last": [
+    "\t\t\t\t\t\tend",
+    "\t\t\t\t\tend",
+    "\t\t\t\tend",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "ea606df810a699e7eb565d21bf67a5d39bd744547efd87c3ed38dbb7900a81f6",
+   "rust": null
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Party",
+   "lines": [
+    3105,
+    3226
+   ],
+   "first": [
+    "\tif allyBuffs[\"otherEffects\"] then"
+   ],
+   "last": [
+    "\t\t\t\tmergeBuff(srcList, buffs, linkName)",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "cefcb1f5e9fa331c0ad93f114f0f7a35ff91b79def53cf1828d12758523dc9a9",
+   "rust": "calc/buffs/party:buffs"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/between",
+   "lines": [
+    3228,
+    3240
+   ],
+   "first": [
+    "\tif env.mode_combat then",
+    "\t\t-- This needs to be done in 2 steps to account for effects affecting life recovery from flasks",
+    "\t\t-- For example Sorrow of the Divine and buffs (like flask recovery watchers eye)",
+    "\t\tmergeFlasks(env.flasks, true, nonUniqueFlasksApplyToMinion)"
+   ],
+   "last": [
+    "\t-- Check for extra curses"
+   ],
+   "digest": "2df00bae77fe7399452e2d0101edd8c1a14da01aa552da638fc75f3a3806a495",
+   "rust": "calc/start/closing:between"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/CurseSlots",
+   "lines": [
+    3241,
+    3400
+   ],
+   "first": [
+    "\tfor dest, modDB in pairs({[curses] = modDB, [minionCurses] = env.minion and env.minion.modDB}) do"
+   ],
+   "last": [
+    "\t\t\t\t\tcurseSlots[#curseSlots + 1] = curse",
+    "\t\t\t\tend",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend",
+    ""
+   ],
+   "digest": "0f6d8322eedb637d4855820e32079f8cf0a1d2420a9875a7c19d8ae67044a5fa",
+   "rust": "calc/buffs/apply:select calc/buffs/apply:priority_slot calc/buffs/apply:additional"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/GuardSlots",
+   "lines": [
+    3401,
+    3426
+   ],
+   "first": [
+    "\t-- Process guard buffs"
+   ],
+   "last": [
+    "\t\tmergeBuff(guard.modList, buffs, guard.name)",
+    "\tend",
+    ""
+   ],
+   "digest": "4c303640ce4e146a54c82ccc9428cef1878f77de33921caeeca907a5375870b9",
+   "rust": "calc/buffs/apply:select"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "B/Apply",
+   "lines": [
+    3427,
+    3535
+   ],
+   "first": [
+    "\t-- Apply buff/debuff modifiers"
+   ],
+   "last": [
+    "\t\t\tactor.modDB:AddMod(value.mod)",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "9bfa4ffcaaa21e4095a669979a9444b89cb16772c98a9d872ebfc203d886a08b",
+   "rust": "calc/buffs/apply:apply calc/buffs/apply:add calc/buffs/apply:check calc/buffs:perform"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "S/closing",
+   "lines": [
+    3538,
+    3757
+   ],
+   "first": [
+    "\tmergeKeystones(env)",
+    "",
+    "\t-- Special handling for Dancing Dervish"
+   ],
+   "last": [
+    "\t-- Defence/offence calculations"
+   ],
+   "digest": "66542dbdc5f8fec31f2318cee0ab7a832f79cad216c66fed7491201f787a8342",
+   "rust": "calc/start/closing:closing calc/start/closing:lasting calc/start/closing:chill calc/start/closing:shock calc/start/closing:stacks calc/start/closing:stack_limit calc/start/closing:allies calc/start/closing:abyssal_wasting"
+  },
+  {
+   "file": "src/Modules/CalcPerform.lua",
+   "name": "X/exposure",
+   "lines": [
+    3759,
+    3811
+   ],
+   "first": [
+    "\tlocal function getSkillExposureEffect(source, element)"
+   ],
+   "last": [
+    "\t\t\t\tmodDB:NewMod(\"Condition:AppliedExposureRecently\", \"FLAG\", true, \"\")",
+    "\t\t\tend",
+    "\t\tend",
+    "\tend"
+   ],
+   "digest": "dab46f3af080d6110b8d49cb3d642cd5ed660be63822f4f22a1323eca3201398",
+   "rust": "calc/perform/exposure:exposure calc/perform/exposure:get_skill_exposure_effect"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Modifiers",
+   "lines": [
+    1,
+    45
+   ],
+   "first": [
+    "-- Path of Building"
+   ],
+   "last": [
+    "\treturn statSet and statSet.skillFlags or {}",
+    "end",
+    ""
+   ],
+   "digest": "c704d83e033b34dc12f5af30f815fcd83c3c22add84b098513c7a84e7ad24367",
+   "rust": "calc/trigger_rates:add_mods calc/trigger_rates:triggered calc/trigger_rates:usable calc/trigger_rates:hits"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Energy",
+   "lines": [
+    46,
+    266
+   ],
+   "first": [
+    "-- PoE2 Meta gems"
+   ],
+   "last": [
+    "\treturn (shockRate * shockEnergy + igniteRate * igniteEnergy + freezeRate * freezeEnergy) / rate, rate, breakdown",
+    "end",
+    ""
+   ],
+   "digest": "2cd029f4be5fc5e42b7689e092787465f691e22f196c8b77257717ecc0cf072e",
+   "rust": "calc/trigger_rates/energy:socketed calc/trigger_rates/energy:maximum calc/trigger_rates/energy:damage calc/trigger_rates/energy:power calc/trigger_rates/energy:hit calc/trigger_rates/energy:freeze calc/trigger_rates/energy:ailment calc/trigger_rates/meta:handle"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Sources",
+   "lines": [
+    267,
+    382
+   ],
+   "first": [
+    "-- Only skills used by the player themselves, with the weapon set the triggered skill is used in, can trigger things"
+   ],
+   "last": [
+    "\treturn skill.skillTypes[SkillType.Melee] and skill.skillTypes[SkillType.Attack]",
+    "end",
+    ""
+   ],
+   "digest": "f5ef4be8ea1c18274458cc2357355cc0479b13988ce89868e4cc9535f829b313",
+   "rust": "calc/trigger_rates:usable calc/trigger_rates:hits calc/trigger_rates:get calc/trigger_rates/energy:rounded calc/trigger_rates/meta:event calc/trigger_rates/energy:block calc/trigger_rates:melee_attack"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Meta",
+   "lines": [
+    383,
+    630
+   ],
+   "first": [
+    "-- Keyed by the hidden support each meta gem applies to its socketed skills."
+   ],
+   "last": [
+    "\t\t\tt_insert(breakdown.SkillTriggerRate, s_format(\"capped at %.2f ^8(trigger rate cap)\", triggerRateCap))",
+    "\t\tend",
+    "\tend",
+    "end"
+   ],
+   "digest": "95e64f89789cfb469d107bb5b407a6ff171696c40134ebd6a69342efb2edcf17",
+   "rust": "calc/trigger_rates/meta:config calc/trigger_rates/meta:dodge calc/trigger_rates/meta:event calc/trigger_rates/meta:reduce calc/trigger_rates/table:index calc/trigger_rates/table:initial calc/trigger_rates/table:pairs calc/trigger_rates/table:main calc/trigger_rates/table:add calc/trigger_rates/table:entry calc/trigger_rates/table:insert calc/trigger_rates/table:rehash calc/trigger_rates/meta:averages calc/trigger_rates/meta:handle calc/trigger_rates:self_cast"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Compare",
+   "lines": [
+    631,
+    716
+   ],
+   "first": [
+    "",
+    "-- Triggers based on how often another skill is used or hits, ported from PoB1's defaultTriggerHandler."
+   ],
+   "last": [
+    "\t\t\treturn true",
+    "\t\tend",
+    "\tend",
+    "\treturn false",
+    "end",
+    ""
+   ],
+   "digest": "a8bc6c336bb79eed0b9be17b668da393d85bf88179870784d893ce046e662eaf",
+   "rust": "calc/trigger_rates:rate calc/trigger_rates:crit_rate calc/trigger_rates:better calc/trigger_rates/default:find calc/trigger_rates:alignment calc/trigger_rates:supported_by"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Living",
+   "lines": [
+    717,
+    763
+   ],
+   "first": [
+    "---@param skill ActiveSkill",
+    "---@return boolean",
+    "function calcs.isLivingLightningSkill(skill)"
+   ],
+   "last": [
+    "\t\t\tend",
+    "\t\tend",
+    "\tend",
+    "\treturn false",
+    "end",
+    ""
+   ],
+   "digest": "df1da48ff3ae8018313f1e58a4e555e4195ecac79ab5d1c3e776d43241111a64",
+   "rust": "calc/trigger_rates:is_living_lightning_skill calc/trigger_rates:lightning calc/trigger_rates:can_trigger_living_bolt"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Default",
+   "lines": [
+    764,
+    1006
+   ],
+   "first": [
+    "---@param env Env",
+    "---@param actor Actor",
+    "---@param config TriggerConfig"
+   ],
+   "last": [
+    "\treturn skill.skillTypes[SkillType.Projectile] and skill.skillTypes[SkillType.Attack]",
+    "end",
+    ""
+   ],
+   "digest": "2e606180e92d84d801ac40d6fce0b8664c263304c02acda9a31705ac751d4180",
+   "rust": "calc/trigger_rates/default:handle calc/trigger_rates/default:on_use calc/trigger_rates/default:chance calc/trigger_rates/default:find"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Special",
+   "lines": [
+    1007,
+    1122
+   ],
+   "first": [
+    "-- Curses are removed when they expire, when they are replaced (e.g. Cursed Ground with limit), or when Hexblast detonates them"
+   ],
+   "last": [
+    "\t\t}",
+    "\tend",
+    "end",
+    ""
+   ],
+   "digest": "6a4d3240988af5efd6459fcdc425aab8563f4a18848cb6266597f812d50c531c",
+   "rust": "calc/trigger_rates/default:doom calc/trigger_rates/default:frog calc/trigger_rates/default:expression calc/trigger_rates/default:plague"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/Config",
+   "lines": [
+    1123,
+    1182
+   ],
+   "first": [
+    "---@type table<string, TriggerConfig>"
+   ],
+   "last": [
+    "\t[\"TriggeredCraterPlayer\"] = { fromSupport = true, triggerOnUse = true, allowTriggered = true },",
+    "}"
+   ],
+   "digest": "36e91fd7d4cc86bd931de191be3fd22a348b6696368b455510cae9630b1141cc",
+   "rust": "calc/trigger_rates/default:config calc/trigger_rates/default:expression calc/trigger_rates:dispatch"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "T/HasConfig",
+   "lines": [
+    1183,
+    1189
+   ],
+   "first": [
+    "",
+    "-- Results of these skills depend on other skills, so they can't be cached by their own mods"
+   ],
+   "last": [
+    "\treturn configTable[skill.activeEffect.grantedEffect.id] ~= nil",
+    "end"
+   ],
+   "digest": "f4d00263d50ab6f81f17f0aa68c17d7b873bc6f15e7faa415dd0a20c53e59765",
+   "rust": "calc/trigger_rates:has_trigger_config"
+  },
+  {
+   "file": "src/Modules/CalcTriggers.lua",
+   "name": "X/triggers",
+   "lines": [
+    1193,
+    1216
+   ],
+   "first": [
+    "function calcs.triggers(env, actor)"
+   ],
+   "last": [
+    "\t\tassumeSelfCast(actor.mainSkill, s_format(\"%s is not supported yet\", triggerName))",
+    "\tend",
+    "end"
+   ],
+   "digest": "2813df536370093038a5824cbc63822f49b6f6973f05e36abc4391ad5d678f34",
+   "rust": "calc/triggers:triggers",
+   "lua": "everything behind the early exits: configTable with its handlers, findMetaGemSkill, metaGemConfigs, metaGemTriggerHandler and assumeSelfCast, which are refused"
+  },
+  {
+   "file": "src/Classes/ModStore.lua",
+   "name": "B/ScaleAddMod",
+   "lines": [
+    82,
+    119
+   ],
+   "first": [
+    "function ModStoreClass:ScaleAddMod(mod, scale, roundToNearest)"
+   ],
+   "last": [
+    "\t\tself:AddMod(scaledMod)",
+    "\tend",
+    "end"
+   ],
+   "digest": "2cfb017fc33de4d32161bbff2096276f7e139ca37fe489b55f14e231d1ac22bf",
+   "rust": "calc/buffs/rows:scaled"
+  },
+  {
+   "file": "src/Classes/ModStore.lua",
+   "name": "B/ScaleAddList",
+   "lines": [
+    127,
+    135
+   ],
+   "first": [
+    "function ModStoreClass:ScaleAddList(modList, scale, roundToNearest)"
+   ],
+   "last": [
+    "\t\tend",
+    "\tend",
+    "end"
+   ],
+   "digest": "04190bc2a11e1c7c872859177828a9345f79f515e2b06c8a3fb3e99d41ab9d51",
+   "rust": "calc/buffs/rows:scaled"
+  }
+ ]
+}

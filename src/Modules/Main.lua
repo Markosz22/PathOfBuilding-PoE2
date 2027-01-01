@@ -117,6 +117,10 @@ function main:Init()
 	self.showAllItemAffixes = true
 	self.disableScrollControlInteraction = false
 	self.errorReadingSettings = false
+	local threads = tonumber(os.getenv("POB_POWER_THREADS")) or 0
+	self.nativeCalculator = threads >= 1
+	self.powerThreads = self.nativeCalculator and m_floor(threads) or 4
+	self.nativeRanking = os.getenv("POB_NATIVE_RANKING") == "1"
 
 	if not SetDPIScaleOverridePercent then SetDPIScaleOverridePercent = function(scale) end end
 
@@ -698,6 +702,12 @@ function main:LoadSettings(ignoreBuild)
 				if node.attrib.disableScrollControlInteraction then
 					self.disableScrollControlInteraction = node.attrib.disableScrollControlInteraction == "true"
 				end
+				if node.attrib.nativeCalculator then
+					self.nativeCalculator = node.attrib.nativeCalculator == "true"
+					self.powerThreads = m_max(1, m_floor(tonumber(node.attrib.powerThreads) or 4))
+					self.nativeRanking = node.attrib.nativeRanking == "true"
+					self.hasNativeSettings = true
+				end
 				if node.attrib.dpiScaleOverridePercent then
 					self.dpiScaleOverridePercent = tonumber(node.attrib.dpiScaleOverridePercent) or 0
 					SetDPIScaleOverridePercent(self.dpiScaleOverridePercent)
@@ -834,6 +844,9 @@ function main:SaveSettings()
 		showAnimations = tostring(self.showAnimations),
 		showAllItemAffixes = tostring(self.showAllItemAffixes),
 		disableScrollControlInteraction = tostring(self.disableScrollControlInteraction),
+		nativeCalculator = self.hasNativeSettings and tostring(self.nativeCalculator),
+		powerThreads = self.hasNativeSettings and tostring(self.powerThreads),
+		nativeRanking = self.hasNativeSettings and tostring(self.nativeRanking),
 		dpiScaleOverridePercent = tostring(self.dpiScaleOverridePercent)
 	} })
 	local res, errMsg = common.xml.SaveXMLFile(setXML, self.userPath.."Settings.xml")
@@ -885,6 +898,19 @@ function main:ChangeUserPath(newUserPath, ignoreBuild)
 	self.buildPath = self.defaultBuildPath
 	MakeDir(self.buildPath)
 	self:LoadSettings(ignoreBuild)
+	-- The Rust pool lives until process exit. Keep running calculations separate
+	-- from preferences edited in Options, including when switching builds.
+	if self.nativeCalculator then
+		local ok, power = pcall(require, "Modules.NativePower")
+		if ok then
+			self.nativePower = power
+			self.nativePaths = require("Modules.NativePaths")
+			self.activePowerThreads = self.powerThreads
+			self.activeNativeRanking = self.nativeRanking
+		else
+			self:OpenMessagePopup("Rust calculator unavailable", "Using Lua for this session.\n"..tostring(power))
+		end
+	end
 	self:LoadSharedItems()
 end
 --- Opens the popup for the "Options" menu
@@ -919,11 +945,14 @@ function main:OpenOptionsPopup(savedState)
 		showAnimations = self.showAnimations,
 		showAllItemAffixes = self.showAllItemAffixes,
 		disableScrollControlInteraction = self.disableScrollControlInteraction,
+		nativeCalculator = self.nativeCalculator,
+		powerThreads = self.powerThreads,
+		nativeRanking = self.nativeRanking,
 		dpiScaleOverridePercent = self.dpiScaleOverridePercent
 	}
 
 	-- NOTE: Height needs to be adjusted if more menu options are added
-	local oneColumnHeightReq = 850 -- Min height required to not split menu into two columns
+	local oneColumnHeightReq = 980 -- Min height required to not split menu into two columns
 	local columnWidth = 600
 
 	local startingY = 20
@@ -1100,6 +1129,26 @@ function main:OpenOptionsPopup(savedState)
 
 	nextRow()
 
+	controls.nativeCalculator = new("CheckBoxControl"):CheckBoxControl({ "TOPLEFT", controls.sectionAnchor, "TOPLEFT" }, { currentX + defaultLabelPlacementX, currentY, 20 }, "^7Use Rust calculator (experimental):", function(state)
+		savedState.nativeCalculator = state
+	end, "Enable native calculations, Node Power workers and path search. Requires pob_power.dll.", savedState.nativeCalculator)
+	controls.nativeRestart = new("LabelControl"):LabelControl({ "LEFT", controls.nativeCalculator, "RIGHT" }, { 8, 0, 0, 16 }, "^8Restart PoB after changing Rust settings")
+
+	nextRow()
+	controls.powerThreads = new("EditControl"):EditControl({ "TOPLEFT", controls.sectionAnchor, "TOPLEFT" }, { currentX + defaultLabelPlacementX, currentY, 80, 20 }, savedState.powerThreads, nil, "%D", 3, function(value)
+		savedState.powerThreads = tonumber(value) or 0
+	end)
+	controls.powerThreadsLabel = new("LabelControl"):LabelControl({ "RIGHT", controls.powerThreads, "LEFT" }, { defaultLabelSpacingPx, 0, 0, 16 }, "^7Worker threads:")
+	controls.powerThreads.tooltipText = "Choose at least one worker. Each worker loads its own game data. The count is capped by available CPU threads."
+	controls.powerThreads.enabled = function() return savedState.nativeCalculator end
+
+	nextRow()
+	controls.nativeRanking = new("CheckBoxControl"):CheckBoxControl({ "TOPLEFT", controls.sectionAnchor, "TOPLEFT" }, { currentX + defaultLabelPlacementX, currentY, 20 }, "^7Use Rust for Node Power ranking:", function(state)
+		savedState.nativeRanking = state
+	end, "Rank supported candidates directly in Rust. Other candidates use Lua.", savedState.nativeRanking)
+	controls.nativeRanking.enabled = controls.powerThreads.enabled
+
+	nextRow()
 	local leftColumnMaxY = currentY -- store left column height
 
 	-- Check for two column layout
@@ -1223,6 +1272,12 @@ function main:OpenOptionsPopup(savedState)
 
 	-- lock the Save/Cancel buttons to the bottom so they don't scroll away
 	controls.save = new("ButtonControl"):ButtonControl({ "BOTTOM", nil, "BOTTOM" }, { -45, -10, 80, 20 }, "Save", function()
+		if savedState.nativeCalculator ~= self.nativeCalculator or savedState.powerThreads ~= self.powerThreads or savedState.nativeRanking ~= self.nativeRanking then
+			self.hasNativeSettings = true
+			self.nativeCalculator = savedState.nativeCalculator
+			self.powerThreads = m_max(1, savedState.powerThreads)
+			self.nativeRanking = savedState.nativeRanking
+		end
 		launch.connectionProtocol = tonumber(self.connectionProtocol)
 		if controls.proxyURL.buf:match("%w") then
 			launch.proxyURL = controls.proxyType.list[controls.proxyType.selIndex].scheme .. "://" .. controls.proxyURL.buf
