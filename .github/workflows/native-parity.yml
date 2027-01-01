@@ -21,7 +21,7 @@ jobs:
       matrix:
         # Every check of native/audit/gate.py once, about the same work on each machine
         checks:
-          - static shadow actors start buffs trigger calc_names calc_math calc_data
+          - static shadow start buffs trigger calc_names calc_math calc_data
           - ranking
           - totals
           - dps

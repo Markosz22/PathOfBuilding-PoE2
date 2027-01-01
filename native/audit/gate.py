@@ -24,7 +24,7 @@ from unittest import mock
 from compare import FIXTURES
 import deviations
 from drift import SECTIONS, check_sections, commit, git, report, require_reviews
-from fingerprint import DLL, POOL_FALLBACKS, actor_fixtures, build_env, changes, dll_hash, file_digests
+from fingerprint import DLL, POOL_FALLBACKS, build_env, changes, dll_hash, file_digests
 from fingerprint import inputs as input_files
 import mutate_ailment
 import mutate_buffs
@@ -77,23 +77,6 @@ def matched(body, expected):
         if not re.fullmatch(pattern, line):
             raise SystemExit(f"Unexpected line: {line[:300]}")
     return lines
-
-
-def validate_actors(body):
-    # capture_actor.py prints each trace it writes, then the example checks and
-    # times every trace in order.
-    # A fixture in POOL_FALLBACKS prints its checked refusal instead and has no example line.
-    lines = body.splitlines()
-    names = actor_fixtures()
-    counts = r"\{'add': \d+, 'remove': \d+, 'path': \d+\}"
-    written = [re.escape(name) + r"\.tsv " + (re.escape("expected pool fallback " + " ".join(POOL_FALLBACKS[name]) + " ")
-               if name in POOL_FALLBACKS else "") + counts for name in names]
-    checked = [re.escape(name) + r"\.tsv cases=[1-9]\d* distinct_inputs=[1-9]\d* mods=\d+ "
-               r"changed_buckets=\d+ verified=[1-9]\d* .*" for name in names if name not in POOL_FALLBACKS]
-    found = [line for line in lines if re.search(r"\.tsv (?:\{|cases=|expected pool fallback )", line)]
-    if len(found) != len(written) + len(checked) or not all(
-            re.search(r"(?:^|[\\/])" + pattern + "$", line) for pattern, line in zip(written + checked, found)):
-        raise SystemExit("Incomplete or inconsistent actor capture")
 
 
 # A radius jewel in the base build refuses every candidate of this fixture.
@@ -737,7 +720,6 @@ CHECKS = {
     "reload": ("reload", validate_reload),
     "deviations": ("compare deviations", validate_deviations),
     "shadow": ("shadow_overlay", validate_shadow),
-    "actors": ("capture_actor", validate_actors),
     "calc_names": ("calc_names", validate_calc_names),
     "calc_math": ("calc_math", validate_calc_math),
     "calc_data": ("calc_data", validate_calc_data),
@@ -787,7 +769,6 @@ AREAS = (
     (r"native/audit/(order|mutate)_offence\.py", ("offence", "order")),
     (r"native/audit/ranking\.(py|lua)", ("ranking", "totals", "dps")),
     (r"native/audit/reload(_cases)?\.(py|lua)", ("reload",)),
-    (r"native/audit/capture_actor\.(py|lua)", ("actors",)),
     (r"native/audit/(compare|deviations|node_order|snapshot)\.(py|lua)", ("isolated", "deviations")),
     (r"native/(audit/verify|bench\w*|search)\.(py|lua)", ("bench", "store")),
     # The quick check finds their places in the source
@@ -926,7 +907,7 @@ def affected(files):
 
 
 def build():
-    cargo("build", *RELEASE, "--lib", "--examples")
+    cargo("build", *RELEASE)
     # Cargo can reuse an old include_str! after a copy of the sources that keeps their times
     if b"--[[pob_power]]" + Path("native/src/worker.lua").read_bytes() + b"\0" not in DLL.read_bytes():
         raise SystemExit("The DLL holds an old worker.lua. Run cargo clean --manifest-path native/Cargo.toml --release -p pob_power")

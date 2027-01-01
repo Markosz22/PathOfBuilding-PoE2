@@ -233,7 +233,7 @@ def recompute_failure(name, mode, recompute):
     enemy += CHARGE_BASE_TESTS + MISC_BASE_TESTS
     if name not in POOL_FALLBACKS:
         return recompute["steps"] != "31" or int(recompute["baseTests"]) != ATTRIBUTE_BASE_TESTS + 1 + enemy
-    reason, modifier, _ = POOL_FALLBACKS[name]
+    reason, modifier = POOL_FALLBACKS[name]
     # Native mode: the adapter falls back before Rust sees the step. Lua mode:
     # Rust switches it off for the row at load.
     off = f"pools:declined native fallback {reason}" if mode == "native" else f"pools:row {modifier}"

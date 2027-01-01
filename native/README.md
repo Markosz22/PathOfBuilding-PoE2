@@ -60,11 +60,11 @@ Also runs the checks that the changes of your branch can affect, in 1 to 6 minut
 | `chain` | The whole state after each part of `calcs.perform` |
 | `start`, `buffs`, `defence`, `recovery`, `exposure`, `ehp`, `trigger` | The parts up to the estimations |
 | `offence`, `order`, `ailment`, `dot` | The sections of `calcs.offence`, and when each output is written |
-| `boundary`, `shadow`, `actors` | What the rankings of Life, Mana and attributes start from |
+| `boundary`, `shadow` | What the rankings of Life, Mana and attributes start from |
 | `reload` | Builds that a worker reloads in part |
 | `calc_names`, `calc_math`, `calc_data` | Names, rounding, powers and game data |
 
-`isolated`, `deviations`, `bench`, `store`, `start`, `buffs`, `trigger` and `actors` read the Lua files of the pinned official version. The others read those of this branch, and `isolated` shows that these give the official results.
+`isolated`, `deviations`, `bench`, `store`, `start`, `buffs` and `trigger` read the Lua files of the pinned official version. The others read those of this branch, and `isolated` shows that these give the official results.
 
 `gate.py NAME` runs one of them. Its script explains itself at the top, takes names of builds and often has `--timing`. Outputs are in `native/target/checks`. `native/audit/coverage.py` shows which lines of a Lua function the made builds reach.
 

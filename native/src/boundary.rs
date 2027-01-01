@@ -1467,13 +1467,7 @@ impl Boundary {
     fn pools(&self, bs: &BoundaryScratch) -> PoolResult {
         let rc = &self.recompute;
         let mut result = PoolResult::default();
-        result.calculate(
-            |i| &bs.inputs[i],
-            rc.match_all,
-            rc.level,
-            rc.low_default,
-            [None; 3],
-        );
+        result.calculate(|i| &bs.inputs[i], rc.match_all, rc.level, rc.low_default);
         result
     }
 
@@ -1757,7 +1751,7 @@ impl Boundary {
         pools[10].push(conversion(res[4].global)?);
         pools[11].push(conversion(res[4].total)?);
         let mut p = PoolResult::default();
-        p.calculate(|i| &pools[i], ma, level, rc.low_default, [None; 3]);
+        p.calculate(|i| &pools[i], ma, level, rc.low_default);
         // CD 201 writes output.Life, CD 231 sets it to 1 under Chaos Inoculation
         let life = if p.ci != 0 { p.final_life } else { p.pools[0] };
         Ok([

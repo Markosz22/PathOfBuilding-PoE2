@@ -57,7 +57,7 @@ local SPECIAL = { 39935 }
 -- Recomputed steps. Rust recomputes the attribute step (CP 696-730 with
 -- calculateAttributes, or the native adapter) and the pool step (CP 3618,
 -- doActorLifeManaSpirit) from the candidate's buckets. Their bucket inputs are
--- in the order of resources.rs ActorBuckets: the 21 pool names, then the 15
+-- in the order of the buckets in resources.rs: the 21 pool names, then the 15
 -- attribute names.
 local POOL_NAMES = { "LowLifePercentage", "FullLifePercentage", "ChaosInoculation" }
 for _, name in ipairs({ "Life", "Mana", "Spirit" }) do
