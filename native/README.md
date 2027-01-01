@@ -60,7 +60,7 @@ Also runs the checks that the changes of your branch can affect, in 1 to 6 minut
 | `chain` | The whole state after each part of `calcs.perform` |
 | `start`, `buffs`, `defence`, `recovery`, `exposure`, `ehp`, `trigger` | The parts up to the estimations |
 | `offence`, `order`, `ailment`, `dot` | The sections of `calcs.offence`, and when each output is written |
-| `boundary`, `shadow` | What the rankings of Life, Mana and attributes start from |
+| `boundary` | What the rankings of Life, Mana and attributes start from |
 | `reload` | Builds that a worker reloads in part |
 | `calc_names`, `calc_math`, `calc_data` | Names, rounding, powers and game data |
 

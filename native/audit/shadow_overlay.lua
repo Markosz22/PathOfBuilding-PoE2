@@ -1,7 +1,7 @@
 -- Synthetic fixtures only. Runs the worker with the snapshot shadow enabled
--- (POB_SNAPSHOT_SHADOW=1, set by shadow_overlay.py) on the candidate sets of
--- capture_actor.lua plus single-node probes of nodes that the plain predicate
--- must reject. Every non-refused candidate is compared with Lua in-process.
+-- (POB_SNAPSHOT_SHADOW=1, set by shadow_boundary.py and shadow_defence.py) on single
+-- nodes, paths and probes of nodes that the plain predicate must reject.
+-- Every non-refused candidate is compared with Lua in-process.
 local file, repeats = (...):match("^([^\30]+)\30(%d+)$")
 local f = assert(io.open(file, "rb"))
 local xml = f:read("*a")

@@ -79,25 +79,6 @@ def matched(body, expected):
     return lines
 
 
-# A radius jewel in the base build refuses every candidate of this fixture.
-SHADOW_ALL_REFUSED = {"TimeLost"}
-
-
-def validate_shadow(body):
-    """The overlay must report every fixture, compare candidates and never mismatch."""
-    names = sorted(p.stem for d in ("fixtures", "shadow-fixtures") for p in Path("native/audit", d).glob("*.xml"))
-    found = {}
-    for name, total in re.findall(r"^== (\S+)\ntotal\t([\d\t]+)$", body, re.M):
-        if name in found:
-            raise SystemExit(f"Shadow overlay: duplicate {name}")
-        found[name] = [int(v) for v in total.split("\t")]
-    if sorted(found) != names:
-        raise SystemExit(f"Shadow overlay: expected fixtures {names}, got {sorted(found)}")
-    for name, (candidates, compared, mismatches, *_rest) in found.items():
-        if mismatches or candidates == 0 or (compared == 0) != (name in SHADOW_ALL_REFUSED):
-            raise SystemExit(f"Shadow overlay: {name} candidates {candidates} compared {compared} mismatches {mismatches}")
-
-
 def validate_boundary(body):
     """shadow_boundary.py --validate decides each run. The log must hold all of them, passed."""
     expected = [f"== {name} {mode} exit 0" for name in VALIDATE for mode in ("native", "lua")]
@@ -719,14 +700,13 @@ CHECKS = {
     "recovery": ("shadow_recovery", validate_recovery),
     "reload": ("reload", validate_reload),
     "deviations": ("compare deviations", validate_deviations),
-    "shadow": ("shadow_overlay", validate_shadow),
     "calc_names": ("calc_names", validate_calc_names),
     "calc_math": ("calc_math", validate_calc_math),
     "calc_data": ("calc_data", validate_calc_data),
 }
 # The part of --quick that needs no calculation. GitHub runs it too.
 STATIC = "static"
-RANKING = ("ranking", "totals", "dps", "boundary", "shadow")
+RANKING = ("ranking", "totals", "dps", "boundary")
 CALC = ("calc_names", "calc_math", "calc_data", "defence", "ehp", "recovery")
 # The checks that --changed runs for a file: those of every line that fits. A file that fits no line needs every check, as
 # do the parts that all of them share.
@@ -765,7 +745,6 @@ AREAS = (
     (r"native/audit/shadow_ehp\.py", ("exposure",)),
     (r"native/audit/shadow_(boundary|overlay)\.(py|lua)", ("boundary",)),
     (r"native/audit/shadow_boundary\.py", ("offence", "order", "ranking", "totals", "dps")),
-    (r"native/audit/shadow_overlay\.(py|lua)", ("shadow",)),
     (r"native/audit/(order|mutate)_offence\.py", ("offence", "order")),
     (r"native/audit/ranking\.(py|lua)", ("ranking", "totals", "dps")),
     (r"native/audit/reload(_cases)?\.(py|lua)", ("reload",)),

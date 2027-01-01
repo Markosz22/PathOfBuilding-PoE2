@@ -1,4 +1,4 @@
-"""Shadow comparison of the boundary (boundary.rs). Run from the root after a release
+"""Shadow comparison of the overlay (snapshot.rs) and the boundary (boundary.rs). Run from the root after a release
 build. Synthetic fixtures only. Each fixture runs twice, with the native
 adapters and with every Lua calculation, under POB_SNAPSHOT_SHADOW=1 and
 POB_BOUNDARY_SHADOW=1. Exit 1 on any overlay or boundary mismatch, on a Rust and
@@ -207,6 +207,8 @@ SCEPTRE = {"CastOnCrit", "Conversion", "DotCull", "LifeReservation", "MindOverMa
 ENEMY_READS = {"EnemyMods": "ActionSpeed=2,BlindEffect=1,Condition:Hindered=1"}
 # Refused as a whole: minions, a nested environment and a radius jewel
 NONE_SERVED = {"Minion", "MinionDamage", "OtherWeaponSet", "TimeLost"}
+# The one of them whose radius jewel also refuses every candidate of the overlay
+NONE_OVERLAID = {"TimeLost"}
 # Candidates the hooked capture serves and the static one refuses at a raw
 # read the hook did not see. Any other count fails, so a growing loss shows.
 # Node 3188 raises PhysicalMin, which CS781 reads: alone, and in RageSlows also
@@ -443,6 +445,8 @@ def main():
                 if base_off:
                     print("recomputed step off, base result differs from Lua:", ",".join(base_off))
                 failed = (int(lines["total"][3]) or int(lines["btotal"][4]) or lines["brust"][1] != "same"
+                          or int(lines["total"][1]) == 0
+                          or args.validate and (int(lines["total"][2]) == 0) != (name in NONE_OVERLAID)
                           or int(snap["selfTests"]) < 6
                           # One per comparison of NativeBoundary's stateDiff
                           or int(snap["compareTests"]) != 18
