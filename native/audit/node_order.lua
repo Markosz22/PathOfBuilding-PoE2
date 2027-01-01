@@ -1,4 +1,4 @@
--- Calculate multi-node passive candidates once in this process. node_order.py runs it
+-- Calculate multi-node passive candidates once in this process. compare.py runs it
 -- in fresh processes, because the order of node-keyed tables changes per launch.
 -- Argument: fixture path, then optionally "|" and comma-separated target node IDs.
 local input = ...
