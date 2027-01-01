@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: '3.12'
       # What the official version gives. slots.reuse looks each result up by all its inputs, so a wrong list of
-      # files here costs time and cannot give an old result. If a kept one is damaged: gh cache delete --all
+      # files here costs time and cannot give an old result. If a kept one is wrong: gh cache delete --all
       - uses: actions/cache@v6
         if: contains(fromJSON('["isolated", "deviations"]'), matrix.checks)
         with:
@@ -69,6 +69,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         checks: [isolated, deviations]
     steps: *steps

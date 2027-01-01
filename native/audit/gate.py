@@ -897,7 +897,7 @@ def run_checks(names, inputs):
     for folder in (KNOWN, LOGS):
         folder.mkdir(parents=True, exist_ok=True)
     for path in KNOWN.iterdir():
-        # GitHub removes what it keeps by itself
+        # GitHub removes kept results by itself and would not keep new ones in their place
         if "CI" not in os.environ and time.time() - path.stat().st_mtime > 7 * 86400:
             path.unlink()
     with tempfile.TemporaryDirectory() as locks, ThreadPoolExecutor(SIDE_BY_SIDE) as pool:
