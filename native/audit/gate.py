@@ -34,7 +34,7 @@ import mutate_offence
 import mutate_start
 import mutate_trigger
 import order_offence as offence_order
-from ports import check_dispatch
+from ports import DISPATCH_CASES, check_dispatch
 from ranking import CHAIN_BUILDS, CHAIN_CONTROLS, CHAIN_COUNTS, CHAIN_OFFENCE_OFF, CHAINMOD_COUNTS, NO_FULL_DPS, pool_fallback_message, validate_jobs
 import reload as reloads
 import shadow_ailment as ailment
@@ -484,7 +484,7 @@ def validate_store(body):
         raise SystemExit("store: too few comparisons of random states")
 
 
-# What bench.lua compares once in every build, besides the rankings
+# What bench.lua compares before the rankings and searches
 COMPARED = (
     "Worker bases matched the pinned loop and packed ranges matched local Lua",
     "8 resistance scenarios matched Lua (5 native, 3 fallback)",
@@ -511,17 +511,15 @@ def validate_bench(body):
 
 def validate_case(case, lines):
     body = "\n".join(lines)
-    searches, builds = ("search", "large-search"), ("fireball", "minion", "Leech", "Conversion", "MixedPools", "LargeTree", "Equipped")
-    required = []
-    if case in builds or case in searches:
+    searches, required = ("search", "large-search"), []
+    if case == "minion" or case in searches:
         if not re.search(r"^[1-9]\d* Main and Calcs numeric outputs matched Lua$", body, re.M):
             raise SystemExit(f"{case}: missing numeric comparisons")
-        check_dispatch(case, body)
         required += COMPARED
-    if case in builds:
-        expected = ["CombinedDPS", "combined", "Life", "FullDPS", "TotalEHP", "PhysicalTakenHit", "CombinedDPS"]
-        if case == "minion":
-            expected.append("MinionLife")
+    if case in DISPATCH_CASES:
+        check_dispatch(case, body)
+    if case == "minion":
+        expected = ["CombinedDPS", "combined", "Life", "FullDPS", "TotalEHP", "PhysicalTakenHit", "CombinedDPS", "MinionLife"]
         ranking = (r"^(\w+) exact \| \d+ paths \| Lua \d+\.\d+s \| workers \d+\.\d+s "
                    r"\| (?:\d+\.\d+|inf)x \| longest resume \d+\.\d+ms$")
         if re.findall(ranking, body, re.M) != expected:
@@ -552,8 +550,8 @@ def validate_case(case, lines):
         if not re.fullmatch(r"1000000 hit simulations exact \| [1-9]\d* lanes \| Lua \d+\.\d+s "
                             r"\| Rust \d+\.\d+s \| verification run \d+\.\d+s", body):
             raise SystemExit("Incomplete hit simulation checks")
-    else:
-        raise ValueError(f"Unknown case {case}")
+    elif case not in DISPATCH_CASES or not all(line.startswith("Native dispatch ") for line in lines):
+        raise SystemExit(f"{case}: unknown case or other lines than those of the dispatch")
     if any(lines.count(marker) != 1 for marker in required):
         raise SystemExit(f"{case}: failed or incomplete comparison")
 

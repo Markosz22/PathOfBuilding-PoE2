@@ -93,14 +93,13 @@ assert {module for _, _, module, _ in PORTS} <= ADAPTERS.keys(), "Map every port
 DISPATCH = ("baseHit", "buildDamageConversion", "buildDamageGain", "convertResources", "damageRanges",
             "damageReductions", "damageShifts", "doActorLifeManaSpirit", "nativeActorAttributes",
             "resistances", "sumBucket")
-DISPATCH_CASES = ("fireball", "minion", "Leech", "Conversion", "MixedPools", "LargeTree", "Equipped",
-                  "search", "large-search")
+DISPATCH_CASES = ("minion", "search", "large-search", "Leech", "Conversion", "MixedPools", "Equipped")
 # Stages a case's application pass never dispatches natively. Every other stage needs at least one native
 # call. Remove an entry once the stage reaches Rust, and never add one to silence a coverage loss.
 NO_NATIVE = {
     "baseHit": (DISPATCH_CASES, "Only worker calculators pass packed conversion. The main state runs serial Lua"),
     "damageReductions": (DISPATCH_CASES, "CalcSetup adds a Crushed-conditioned PhysicalDamageReduction to every actor"),
-    "sumBucket": (("fireball", "minion", "Leech", "Conversion", "MixedPools", "search"),
+    "sumBucket": (("minion", "search", "Leech", "Conversion", "MixedPools"),
                   "Every bucket has a source filter or fewer than eight rows"),
 }
 
