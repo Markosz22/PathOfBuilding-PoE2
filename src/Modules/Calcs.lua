@@ -86,24 +86,32 @@ end
 
 -- Get calculator for other changes (adding/removing nodes, items, gems, etc)
 ---@param build Build
----@return fun(override?: CalcOverride, useFullDPS?: boolean, fastCalcOptions?: table, skipEHP?: boolean): Output calcFunc
+---@param reuseNodeBase? boolean Only for node overrides on a fixed worker snapshot
+---@param slots? table Ordered equipment passes for this worker snapshot
+---@param onlyNodes? boolean Without the base calculation, and so without the base output and Full DPS
+---@return fun(override?: CalcOverride, useFullDPS?: boolean, fastCalcOptions?: table, skipEHP?: boolean, skipOffence?: boolean): Output calcFunc
 ---@return Output output
-function calcs.getMiscCalculator(build)
+function calcs.getMiscCalculator(build, reuseNodeBase, slots, onlyNodes)
 	-- Run base calculation pass
 	local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR")
-	calcs.perform(env)
+	-- A worker processes only node overrides for one fixed build snapshot.
+	local nodeBase = reuseNodeBase and {
+		cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB,
+		copyBase = true, plainNodes = {}, slots = slots,
+	} or nil
+	if not onlyNodes then calcs.perform(env) end
 	-- Capture per-skill Full DPS results and their input references during the base pass,
 	-- so accelerated calls can reuse results for skills whose inputs are unchanged
 	local fullDPSStore = { }
-	local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", {}, { cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, env = nil, fullDPSCache = { store = fullDPSStore, capture = true }})
-	local usedFullDPS = #fullDPS.skills > 0
+	local fullDPS = not onlyNodes and calcs.calcFullDPS(build, "CALCULATOR", {}, { cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, env = nil, fullDPSCache = { store = fullDPSStore, capture = true }})
+	local usedFullDPS = not onlyNodes and #fullDPS.skills > 0
 	if usedFullDPS then
 		env.player.output.SkillDPS = fullDPS.skills
 		env.player.output.FullDPS = fullDPS.combinedDPS
 		env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 	end
 	local fastEnv
-	return function(override, useFullDPS, fastCalcOptions, skipEHP)
+	return function(override, useFullDPS, fastCalcOptions, skipEHP, skipOffence)
 		if fastCalcOptions then
 			if fastCalcOptions.fullDPSOnly and usedFullDPS and useFullDPS then
 				-- The caller only reads the FullDPS roll-up (e.g. sorting gems by Full DPS), and
@@ -131,9 +139,9 @@ function calcs.getMiscCalculator(build)
 			end
 			return fastEnv.player.output
 		end
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override)
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, nodeBase)
 		env.triggerSourceCache = {}
-		calcs.perform(env, skipEHP)
+		calcs.perform(env, skipEHP, skipOffence)
 		if useFullDPS ~= false and usedFullDPS then
 			-- prevent upcoming calculation from using Cached Data and thus forcing it to re-calculate new FullDPS roll-up
 			-- without this, FullDPS increase/decrease when for node/item/gem comparison would be all 0 as it would be comparing

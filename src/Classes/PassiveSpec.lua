@@ -23,6 +23,7 @@ local legacyClassIdMap = {
 	["0_2"] = { [0] = 2, [1] = 8, [2] = 6, [3] = 9, [4] = 1, [5] = 7, [6] = 10 },
 	["0_3"] = { [0] = 2, [1] = 8, [2] = 6, [3] = 9, [4] = 1, [5] = 7, [6] = 10 },
 }
+local nativePath = (tonumber(os.getenv("POB_POWER_THREADS")) or 0) > 0 and require("Modules.NativePaths")
 
 ---@class PassiveSpec: UndoHandler
 ---@field nodes table<integer, Node>
@@ -45,6 +46,8 @@ function PassiveSpecClass:PassiveSpec(build, treeVersion, convert)
 end
 
 function PassiveSpecClass:Init(treeVersion, convert)
+	self.nativeTopology = nil
+	self.nativePathCache = nil
 	self.treeVersion = treeVersion
 	self.tree = main:LoadTree(treeVersion)
 	self.ignoredNodes = { }
@@ -976,6 +979,7 @@ end
 
 -- Clear the allocated status of all non-class-start nodes
 function PassiveSpecClass:ResetNodes()
+	self.nativePathCache = nil
 	for id, node in pairs(self.nodes) do
 		if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 			node.alloc = false
@@ -1031,6 +1035,13 @@ local function pathHasUnallocGlobalNode(path)
 	return false
 end
 function PassiveSpecClass:GetAllocationPath(target, allocMode, allocatedOnly, skipRoot)
+	if nativePath then
+		return nativePath.allocation(self, target, allocMode, allocatedOnly, skipRoot)
+	end
+	return self:GetAllocationPathLua(target, allocMode, allocatedOnly, skipRoot)
+end
+
+function PassiveSpecClass:GetAllocationPathLua(target, allocMode, allocatedOnly, skipRoot)
 	if target.variantRequirement and (not target.variantRequirement.effectId or not self:IsNodeVariantVisible(target)) then
 		return
 	end
@@ -1203,6 +1214,7 @@ function PassiveSpecClass:AllocNode(node, altPath)
 end
 
 function PassiveSpecClass:DeallocSingleNode(node)
+	self.nativePathCache = nil
 	node.alloc = false
 	node.allocMode = 0
 	self.allocNodes[node.id] = nil
@@ -1430,7 +1442,7 @@ function PassiveSpecClass:SetGrantedPassiveNodes(grantedNodeMap)
 	return changed
 end
 
-function PassiveSpecClass:CollectGrantedPassiveNodesFromItems(itemsTab, baseAllocNodes, ignoreJewelLimits, override, nodesModsList, activeWeaponSet)
+function PassiveSpecClass:CollectGrantedPassiveNodesFromItems(itemsTab, baseAllocNodes, ignoreJewelLimits, override, nodesModsList, activeWeaponSet, grantSlots)
 	override = override or { }
 	local granted = { }
 	local allocNodes = { }
@@ -1447,7 +1459,7 @@ function PassiveSpecClass:CollectGrantedPassiveNodesFromItems(itemsTab, baseAllo
 		changed = false
 		safety = safety + 1
 
-		for _, slot in pairs(itemsTab.orderedSlots) do
+		for _, slot in pairs(grantSlots or itemsTab.orderedSlots) do
 			local item = getItemForGrantedPassiveSlot(self, itemsTab, slot, allocNodes, override, activeWeaponSet, nodesModsList)
 
 			if not item or not item.modList then
@@ -1579,6 +1591,7 @@ end
 -- Multi-source 0-1 BFS to find what other root (i.e., allocated) nodes each node is closest to
 ---@param roots Node[] A list of currently allocated, and other nodes which should be considered as the sources of distances.
 function PassiveSpecClass:BuildNodePathsToRootNodes(roots)
+	if nativePath and nativePath.buildPaths(self, roots) then return end
 	-- A dequeue. We will keep a pointer to the start and end of this to keep
 	-- track of its length
 	local q = {}
@@ -1684,6 +1697,7 @@ function PassiveSpecClass:BuildAllDependsAndPaths()
 			self:DeallocSingleNode(node)
 		end
 	end
+	self.nativePathCache = nil
 	-- This table will keep track of which nodes have been visited during each path-finding attempt
 	local visited = { }
 	local attributes = { "Dexterity", "Intelligence", "Strength", "Attribute" }
@@ -1727,6 +1741,15 @@ function PassiveSpecClass:BuildAllDependsAndPaths()
 		end
 	end
 
+	-- The sockets whose jewel can change the nodes below
+	local radiusSockets = { }
+	for nodeId, itemId in pairs(self.jewels) do
+		local item = self.build.itemsTab.items[itemId]
+		if item and item.jewelRadiusIndex and self.allocNodes[nodeId] then
+			t_insert(radiusSockets, nodeId)
+		end
+	end
+
 	-- Check all nodes for other nodes which depend on them (i.e. are only connected to the tree through that node)
 	self.switchableNodes = { }
 	-- Conquered notables that desecrated timeless jewels replaced, which the tree draws differently
@@ -1754,9 +1777,10 @@ function PassiveSpecClass:BuildAllDependsAndPaths()
 		end
 
 		if node.type ~= "ClassStart" and node.type ~= "Socket" and not node.ascendancyName then
-			for nodeId, itemId in pairs(self.jewels) do
+			for _, nodeId in ipairs(radiusSockets) do
+				local itemId = self.jewels[nodeId]
 				local item = self.build.itemsTab.items[itemId]
-				if item and item.jewelRadiusIndex and self.allocNodes[nodeId] and item.jewelData and not item.jewelData.limitDisabled then
+				if item.jewelData and not item.jewelData.limitDisabled then
 					local radiusIndex = item.jewelRadiusIndex
 					if self.nodes[nodeId].nodesInRadius and self.nodes[nodeId].nodesInRadius[radiusIndex][node.id] then
 						if itemId ~= 0 then
@@ -2239,6 +2263,7 @@ function PassiveSpecClass:ReconnectNodeToClassStart(node)
 end
 
 function PassiveSpecClass:BuildClusterJewelGraphs()
+	self.nativeTopology, self.nativePathCache = nil, nil
 	-- Remove old subgraphs
 	for id, subGraph in pairs(self.subGraphs) do
 		for _, node in ipairs(subGraph.nodes) do
@@ -2304,6 +2329,7 @@ function PassiveSpecClass:BuildClusterJewelGraphs()
 end
 
 function PassiveSpecClass:BuildSubgraph(jewel, parentSocket, id, upSize, importedNodes, importedGroups)
+	self.nativeTopology, self.nativePathCache = nil, nil
 	local expansionJewel = parentSocket.expansionJewel
 	local clusterJewel = jewel.clusterJewel
 	local jewelData = jewel.jewelData
@@ -3007,6 +3033,7 @@ function PassiveSpecClass:GetNextAttributeIndexForNodeId(nodeId, currentAttribut
 end
 
 function PassiveSpecClass:SwitchVariantNode(nodeId, effectId)
+	self.nativePathCache = nil
 	local treeNode = self.tree.nodes[nodeId]
 	if not treeNode or not treeNode.isMultipleChoiceVariant then
 		return false

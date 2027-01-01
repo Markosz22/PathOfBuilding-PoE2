@@ -24,6 +24,30 @@ describe("TestOffence", function()
 		assert.is_true(math.abs(conversion.mult - 0.01) < 0.000001)
 	end)
 
+	it("keeps damage added by chained conversions in any order", function()
+		local function convert(global)
+			local mods = new("ModList"):ModList()
+			mods:NewMod("SkillPhysicalDamageConvertToLightning", "BASE", 50, "Test")
+			mods:NewMod("SkillPhysicalDamageConvertToFire", "BASE", 50, "Test")
+			for name, value in pairs(global) do
+				mods:NewMod(name, "BASE", value, "Test")
+			end
+			local skill = { }
+			build.calcsTab.calcs.buildDamageConversion(skill, mods, { flags = 0, keywordFlags = 0 })
+			return skill.conversionTable.Physical
+		end
+
+		local chain = convert({ LightningDamageConvertToFire = 40, FireDamageConvertToCold = 50 })
+		assert.are.equals(0.3, chain.Lightning)
+		assert.are.equals(0.45, chain.Fire)
+		assert.are.equals(0.25, chain.Cold)
+
+		-- Either type would lose the other's share if applied first
+		local swap = convert({ LightningDamageConvertToFire = 40, FireDamageConvertToLightning = 50 })
+		assert.are.equals(0.55, swap.Lightning)
+		assert.are.equals(0.45, swap.Fire)
+	end)
+
 	it("keeps converted damage fractional until destination calculation", function()
 		build.itemsTab:CreateDisplayItemFromRaw([[
 		New Item

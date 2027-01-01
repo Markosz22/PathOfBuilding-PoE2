@@ -223,6 +223,8 @@ function calcs.buildModListForNode(env, node, reuse, incSmallPassiveSkill, inclu
 				local cache = GlobalCache.cachedData[env.mode].radiusJewelData[rad.nodeId]
 				if not cache or (cache.hash ~= rad.jewelHash) then
 					refreshJewelStatCache(env)
+					-- The refresh replaces the entry, so read it again for this node
+					cache = GlobalCache.cachedData[env.mode].radiusJewelData[rad.nodeId]
 				end
 				if node.type == "Normal" and node.isAttribute and cache and #cache.attributeModList > 0 then
 					modList:CopyList(cache.attributeModList)
@@ -253,6 +255,22 @@ function calcs.buildModListForNode(env, node, reuse, incSmallPassiveSkill, inclu
 		elseif name == "CanExplode" then
 			hasExplode = true
 		end
+	end
+
+	-- A worker's tree is fixed for the lifetime of its calculator. Remember
+	-- nodes whose original modifiers can be appended directly on later passes.
+	if env.plainNodes and env.plainNodes[node] == nil and not next(env.radiusJewelList) then
+		local plain = node.type ~= "Keystone" and node.allocMode == 0 and not node.modList.parent
+			and not (hasNoEffect or hasAllocNoEffect or hasScale or hasOtherEffect or hasExtraSkill or hasExplode)
+		for i = 1, #modList do
+			local mod = modList[i]
+			if mod[1] or mod.parsedLine or mod.name == "SmallPassiveSkillEffect"
+				or mod.name == "JewelSmallPassiveSkillEffect" or mod.name == "JewelNotablePassiveSkillEffect" then
+				plain = false
+				break
+			end
+		end
+		env.plainNodes[node] = plain
 	end
 
 	if (hasNoEffect and modList:Flag(nil, "PassiveSkillHasNoEffect")) or (env.allocNodes[node.id] and (hasAllocNoEffect and modList:Flag(nil, "AllocatedPassiveSkillHasNoEffect"))) then
@@ -419,9 +437,12 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels, includeKeyst
 	end
 
 	-- calculate inc from SmallPassiveSkillEffect
+	local plainNodes = not next(env.radiusJewelList) and env.plainNodes
 	local inc = 0
 	for _, node in pairs(nodeList) do
-		inc = inc + node.modList:Sum("INC", nil ,"SmallPassiveSkillEffect")
+		if not (plainNodes and plainNodes[node]) then
+			inc = inc + node.modList:Sum("INC", nil, "SmallPassiveSkillEffect")
+		end
 	end
 
 	-- Add node modifiers
@@ -431,7 +452,13 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels, includeKeyst
 	-- allocating one each time.
 	local scratch = env.mode ~= "MAIN" and new("ModList"):ModList() or nil
 	for _, node in pairs(nodeList) do
-		local nodeModList = calcs.buildModListForNode(env, node, scratch, inc, includeKeystoneMods)
+		local nodeModList
+		if plainNodes and plainNodes[node] and inc == 0 then
+			node.grantedSkills = wipeTable(node.grantedSkills)
+			nodeModList = node.modList
+		else
+			nodeModList = calcs.buildModListForNode(env, node, scratch, inc, includeKeystoneMods)
+		end
 		modList:AddList(nodeModList)
 		if env.mode == "MAIN" then
 			node.finalModList = nodeModList
@@ -1077,6 +1104,16 @@ function calcs.initEnv(build, mode, override, specEnv)
 		env.enemyDB:AddList(build.partyTab.enemyModList)
 
 		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specCopy(env)
+	elseif specEnv.copyBase then
+		env.plainNodes = specEnv.plainNodes
+		-- Preserve insertion order and rounding within each bucket. A parent DB
+		-- would evaluate the base modifiers separately after the node modifiers.
+		modDB:ShareBase(cachedPlayerDB)
+		modDB.conditions = copyTable(cachedPlayerDB.conditions)
+		modDB.multipliers = copyTable(cachedPlayerDB.multipliers)
+		enemyDB:ShareBase(cachedEnemyDB)
+		enemyDB.conditions = copyTable(cachedEnemyDB.conditions)
+		enemyDB.multipliers = copyTable(cachedEnemyDB.multipliers)
 	else
 		env.modDB.parent = cachedPlayerDB
 		env.enemyDB.parent = cachedEnemyDB
@@ -1128,7 +1165,14 @@ function calcs.initEnv(build, mode, override, specEnv)
 			allocatedMasteryTypes = copyTable(allocatedMasteryTypes)
 			nodes = { }
 			if override.addNodes then
+				-- Add in node ID order. The set is keyed by node tables, so its own order
+				-- changes between launches and reaches order-sensitive sums of node modifiers.
+				local addNodes = { }
 				for node in pairs(override.addNodes) do
+					t_insert(addNodes, node)
+				end
+				table.sort(addNodes, function(a, b) return a.id < b.id end)
+				for _, node in ipairs(addNodes) do
 					if not node.allocMode then
 						node.allocMode = 0
 					end
@@ -1236,7 +1280,8 @@ function calcs.initEnv(build, mode, override, specEnv)
 
 	-- Build and merge item modifiers, and create list of radius jewels
 	if not accelerate.requirementsItems then
-		local grantedNodes = env.spec:CollectGrantedPassiveNodesFromItems(build.itemsTab, env.allocNodes, env.configInput.ignoreJewelLimits, override, nodesModsList, env.weaponSet)
+		local slots = specEnv and specEnv.copyBase and not override.repSlotName and not override.spec and specEnv.slots
+		local grantedNodes = env.spec:CollectGrantedPassiveNodesFromItems(build.itemsTab, env.allocNodes, env.configInput.ignoreJewelLimits, override, nodesModsList, env.weaponSet, slots and slots.grants)
 		if mode == "MAIN" then
 			if build.spec:SetGrantedPassiveNodes(grantedNodes) then
 				build.itemsTab:UpdateSockets()
@@ -1268,7 +1313,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 		local instrumentsOfPower = weaponFlagState.instrumentsOfPower
 		local lordOfTheWilds = weaponFlagState.lordOfTheWilds
 		local weaponSetCount = m_max(build.itemsTab:GetWeaponSetCount(env.modDB), build.itemsTab:GetWeaponSetCount(nodesModsList))
-		for _, slot in pairs(build.itemsTab.orderedSlots) do
+		for _, slot in pairs(slots and slots.collect or build.itemsTab.orderedSlots) do
 			local slotName = slot.slotName
 			if slot.weaponSet and slot.weaponSet > weaponSetCount then
 				goto continue
@@ -1449,7 +1494,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 			if modDB:Flag(nil, "CanNotUseHelm") then
 				itemDisabled["Helmet"] = { disabled = true, size = 1 }
 			end
-			for _, slot in pairs(build.itemsTab.orderedSlots) do
+			for _, slot in pairs(slots and slots.apply or build.itemsTab.orderedSlots) do
 				local slotName = slot.slotName
 				if items[slotName] then
 					local srcList = items[slotName]:GetActiveModListForSlotNum(slot.slotNum, canUseBonded)
@@ -1499,7 +1544,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 
 		env.itemSlotIndex = { }
 		local charmEmpowerments = {}
-		for _, slot in pairs(build.itemsTab.orderedSlots) do
+		for _, slot in pairs(slots and slots.apply or build.itemsTab.orderedSlots) do
 			local slotName = slot.slotName
 			local item = items[slotName]
 			local node = slot.nodeId and env.spec.nodes[slot.nodeId]

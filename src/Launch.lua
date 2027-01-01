@@ -16,7 +16,9 @@ ConExecute("set vid_resizable 3")
 ---@diagnostic disable-next-line: lowercase-global
 launch = { }
 SetMainObject(launch)
-jit.opt.start('maxtrace=20000', 'maxmcode=8192')
+-- When the store for compiled code is full, LuaJIT drops all of it and compiles it again. 8 MB were full after
+-- about 9 changes to the tree.
+jit.opt.start('maxtrace=60000', 'maxmcode=65536')
 collectgarbage("setpause", 400)
 
 -- Returns virtual screen size

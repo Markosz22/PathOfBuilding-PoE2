@@ -386,7 +386,6 @@ function ImportTabClass:ImportTab(build)
 		self.build.modFlag = true
 	end, "^7For items without a note, generate a note that contains the current mods, item name and item base", true)
 	self.controls.buildPlannerUseGeneratedItemText.labelRight = true
-	self:RefreshBuildPlannerSets()
 
 	self.controls.buildPlannerDescLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.buildPlannerSpec, "BOTTOMLEFT" }, { 0, 28, 0, 16 }, "^7Description:")
 	self.controls.buildPlannerDescription = new("EditControl"):EditControl({"TOPLEFT",self.controls.buildPlannerDescLabel,"BOTTOMLEFT"}, {0, 8, 560, 64}, "", nil, "^%C\t\n", nil, nil, 16)
@@ -579,7 +578,6 @@ function ImportTabClass:RefreshBuildPlannerSets()
 	local build = self.build
 	if not (build and build.treeTab and build.skillsTab and build.itemsTab) then return end
 
-	-- these shouldn't really ever be empty as even a fresh build will have default sets active
 	local treeList = {}
 	for index, spec in ipairs(build.treeTab.specList) do
 		t_insert(treeList, { label = spec.title or "Default", key = index })
@@ -600,6 +598,10 @@ function ImportTabClass:RefreshBuildPlannerSets()
 			t_insert(itemList, { label = itemSet.title or "Default", key = setId })
 		end
 	end
+
+	-- During tab construction SyncLoadouts can still see the previous build's empty sets.
+	-- Build refreshes the lists again once all tabs have loaded.
+	if not (treeList[1] and skillList[1] and itemList[1]) then return end
 
 	self.controls.buildPlannerSpec:SetList(treeList)
 	self.controls.buildPlannerSkillSet:SetList(skillList)

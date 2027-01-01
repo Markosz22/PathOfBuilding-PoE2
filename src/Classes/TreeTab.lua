@@ -280,6 +280,17 @@ function TreeTabClass:TreeTab(build)
 		end
 	end)
 	self.controls.powerReportList.shown = false
+	if (tonumber(os.getenv("POB_POWER_THREADS")) or 0) > 0 then
+		local report = self.controls.powerReportList
+		report.controls.searchPaths = new("ButtonControl"):ButtonControl({ "RIGHT", report.controls.filterSelect, "LEFT" }, { -8, 0, 120, 20 }, "Search paths", function()
+			require("Modules.NativeSearchPopup")(self)
+		end)
+		report.controls.searchPaths.shown = function()
+			local stat = self.build.calcsTab.powerStat
+			return stat and stat.stat and not stat.ignoreForNodes
+		end
+		report.controls.searchPaths.enabled = function() return not self.build.calcsTab.powerBuilder end
+	end
 	-- Progress callback from the CalcsTab power builder coroutine
 	self.powerBuilderToastActive = false
 	self.lastProgressToastUpdate = 0
@@ -304,9 +315,7 @@ function TreeTabClass:TreeTab(build)
 	end
 	-- Completion callback from the CalcsTab power builder coroutine
 	self.build.powerBuilderCallback = function()
-		local powerStat = self.build.calcsTab.powerStat or data.powerStatList[1]
-		local report = self:BuildPowerReportList(powerStat)
-		self.controls.powerReportList:SetReport(powerStat, report)
+		self.powerReportPending = true
 		local toastIndex = findToastIndex("^Building .*Report")
 		if self.powerBuilderToastActive and toastIndex then
 			-- Remove the toast from the queue instead of triggering hide animation
@@ -439,6 +448,15 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 	self.viewer.compareSpec = self.isComparing and self.specList[self.activeCompareSpec] or nil
 	self.build.calcsTab.pathPowerWanted = self.controls.powerReportList.shown
 	self.viewer:Draw(self.build, treeViewPort, inputEvents)
+	if self.build.buildFlag then
+		self:UpdateAutoLevel()
+	end
+	-- A hidden report gets its rows when it is shown, or before the tree can change without a new ranking
+	if self.powerReportPending and (self.controls.powerReportList.shown or not self.viewer.showHeatMap) then
+		self.powerReportPending = nil
+		local powerStat = self.build.calcsTab.powerStat or data.powerStatList[1]
+		self.controls.powerReportList:SetReport(powerStat, self:BuildPowerReportList(powerStat))
+	end
 
 	local newSpecList = self:GetSpecList()
 	self.controls.compareSelect.selIndex = self.activeCompareSpec
@@ -896,6 +914,20 @@ function TreeTabClass:ModifyVariantPopup(node)
 	main:OpenPopup(550, 100, "Choose " .. node.name, controls, "save")
 end
 
+-- After the user changed the tree: finds the automatic level before the calculation, or its change would need a second one.
+-- A new ascendancy node can grant a skill, which takes its group at the level before, so that keeps both calculations.
+function TreeTabClass:UpdateAutoLevel()
+	local build, env = self.build, self.build.calcsTab.mainEnv
+	for id, node in pairs(build.spec.allocNodes) do
+		if node.ascendancyName and env.allocNodes[id] ~= node then
+			return
+		end
+	end
+	if build.EstimatePlayerProgress and env.player.level == build.characterLevel then -- Comparison builds have no estimate
+		build:EstimatePlayerProgress()
+	end
+end
+
 function TreeTabClass:ModifyAttributePopup(hoverNode, allocMode)
 	local controls = { }
 	local spec = self.build.spec
@@ -913,6 +945,7 @@ function TreeTabClass:ModifyAttributePopup(hoverNode, allocMode)
 		spec.allocMode = prevAllocMode
 		spec:AddUndoState()
 		self.build.buildFlag = true
+		self:UpdateAutoLevel()
 		main:ClosePopup()
 	end)
 	controls.close = new("ButtonControl"):ButtonControl(nil, { 50, 65, 80, 20 }, "Cancel", function()
@@ -979,6 +1012,7 @@ function TreeTabClass:SetPowerCalc(powerStat)
 	self.build.buildFlag = true
 	self.build.calcsTab.powerBuildFlag = true
 	self.build.calcsTab.powerStat = powerStat
+	self.powerReportPending = nil
 	self.controls.powerReportList:SetReport(powerStat, nil)
 end
 
@@ -1015,6 +1049,8 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 		}
 	end
 
+	local scale = (displayStat.pc or displayStat.mod) and 100 or 1
+
 	-- search all nodes, ignoring ascendancies, sockets, etc.
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		local isAlloc = node.alloc or self.build.calcsTab.mainEnv.grantedPassives[nodeId]
@@ -1025,30 +1061,13 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 			else
 				pathDist = node.power.distance or #(node.path or {}) == 0 and 1 or #node.path
 			end
-			local nodePower = (node.power.singleStat or 0) * ((displayStat.pc or displayStat.mod) and 100 or 1)
-			local pathPower = not node.power.pathPowerPending and (node.power.pathPower or 0) / pathDist * ((displayStat.pc or displayStat.mod) and 100 or 1) or 0
-			local nodePowerStr = s_format("%"..displayStat.fmt, nodePower)
-			local pathPowerStr = node.power.pathPowerPending and "..." or formatNumSep(s_format("%"..displayStat.fmt, pathPower))
-
-			nodePowerStr = formatNumSep(nodePowerStr)
-
-			if (nodePower > 0 and not displayStat.lowerIsBetter) or (nodePower < 0 and displayStat.lowerIsBetter) then
-				nodePowerStr = colorCodes.POSITIVE .. nodePowerStr
-			elseif (nodePower < 0 and not displayStat.lowerIsBetter) or (nodePower > 0 and displayStat.lowerIsBetter) then
-				nodePowerStr = colorCodes.NEGATIVE .. nodePowerStr
-			end
-			if (pathPower > 0 and not displayStat.lowerIsBetter) or (pathPower < 0 and displayStat.lowerIsBetter) then
-				pathPowerStr = colorCodes.POSITIVE .. pathPowerStr
-			elseif (pathPower < 0 and not displayStat.lowerIsBetter) or (pathPower > 0 and displayStat.lowerIsBetter) then
-				pathPowerStr = colorCodes.NEGATIVE .. pathPowerStr
-			end
-
+			local pending = node.power.pathPowerPending
 			t_insert(report, {
 				name = node.dn,
-				power = nodePower,
-				powerStr = nodePowerStr,
-				pathPower = pathPower,
-				pathPowerStr = pathPowerStr,
+				power = (node.power.singleStat or 0) * scale,
+				pathPower = pending and 0 or (node.power.pathPower or 0) / pathDist * scale,
+				pathPowerStr = pending and "...",
+				displayStat = displayStat,
 				allocated = isAlloc,
 				id = node.id,
 				x = node.x,
@@ -1064,23 +1083,12 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 	for nodeName, node in pairs(self.build.spec.tree.clusterNodeMap) do
 		local isAlloc = node.alloc
 		if not isAlloc then
-			local nodePower = (node.power and node.power.singleStat or 0) * ((displayStat.pc or displayStat.mod) and 100 or 1)
-			local nodePowerStr = s_format("%"..displayStat.fmt, nodePower)
-
-			nodePowerStr = formatNumSep(nodePowerStr)
-
-			if (nodePower > 0 and not displayStat.lowerIsBetter) or (nodePower < 0 and displayStat.lowerIsBetter) then
-				nodePowerStr = colorCodes.POSITIVE .. nodePowerStr
-			elseif (nodePower < 0 and not displayStat.lowerIsBetter) or (nodePower > 0 and displayStat.lowerIsBetter) then
-				nodePowerStr = colorCodes.NEGATIVE .. nodePowerStr
-			end
-
 			t_insert(report, {
 				name = node.dn,
-				power = nodePower,
-				powerStr = nodePowerStr,
+				power = (node.power and node.power.singleStat or 0) * scale,
 				pathPower = 0,
 				pathPowerStr = "--",
+				displayStat = displayStat,
 				id = node.id,
 				type = node.type,
 				sd = node.sd,

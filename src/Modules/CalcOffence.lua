@@ -71,24 +71,45 @@ local globalOutput = nil
 ---@type Breakdown?
 local globalBreakdown = nil
 
+-- Keep modifier names and their argument order shared with the native batch evaluator.
+calcs.damageQueries = {
+	types = dmgTypeList,
+	skillConversion = function(fromType, toType)
+		return "SkillDamageConvertTo"..toType,
+			"Skill"..fromType.."DamageConvertTo"..toType
+	end,
+	conversion = function(fromType, toType)
+		return "DamageConvertTo"..toType,
+			fromType.."DamageConvertTo"..toType,
+			isElemental[fromType] and "ElementalDamageConvertTo"..toType or nil,
+			fromType ~= "Chaos" and "NonChaosDamageConvertTo"..toType or nil
+	end,
+	gain = function(fromType, toType)
+		return "DamageAs"..toType,
+			"DamageGainAs"..toType,
+			fromType.."DamageAs"..toType,
+			fromType.."DamageGainAs"..toType,
+			isElemental[fromType] and "ElementalDamageAs"..toType or nil,
+			isElemental[fromType] and "ElementalDamageGainAs"..toType or nil,
+			fromType ~= "Chaos" and "NonChaosDamageAs"..toType or nil,
+			fromType ~= "Chaos" and "NonChaosDamageGainAs"..toType or nil
+	end,
+	skillGain = function(fromType, toType)
+		return "SkillDamageGainAs"..toType,
+			"Skill"..fromType.."DamageGainAs"..toType,
+			isElemental[fromType] and "SkillElementalDamageGainAs"..toType or nil,
+			fromType ~= "Chaos" and "SkillNonChaosDamageGainAs"..toType or nil
+	end,
+}
+
 local function processDamageConversion(skillModList, skillCfg, fromType, skill)
 	local total = 0
 	local totalConv = wipeTable(tempTable1)
 
 	-- Calculate conversion for this damage type
 	for _, toType in ipairs(dmgTypeList) do
-		local conv
-		if skill then
-			conv = m_max(skillModList:Sum("BASE", skillCfg,
-				"SkillDamageConvertTo"..toType,
-				"Skill"..fromType.."DamageConvertTo"..toType), 0)
-		else
-			conv = m_max(skillModList:Sum("BASE", skillCfg,
-				"DamageConvertTo"..toType,
-				fromType.."DamageConvertTo"..toType,
-				isElemental[fromType] and "ElementalDamageConvertTo"..toType or nil,
-				fromType ~= "Chaos" and "NonChaosDamageConvertTo"..toType or nil), 0)
-		end
+		local names = skill and calcs.damageQueries.skillConversion or calcs.damageQueries.conversion
+		local conv = m_max(skillModList:Sum("BASE", skillCfg, names(fromType, toType)), 0)
 
 		totalConv[toType] = conv / 100
 		total = total + conv
@@ -495,6 +516,33 @@ local function calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonN
 	return cannotElePenIgnore and resist or calcPenResist(resist, minPen, pen)
 end
 
+function calcs.rollHit(low, high, output, warcry, crit, lucky, unscalable)
+	local mult = output.ScaledDamageEffect * output.FistOfWarDamageEffect * output.AncestralCallDamageEffect * output.AncestralEmpowermentDamageEffect * output.AncestralEmpowermentCombinedDamageEffect * warcry
+	if not unscalable then
+		local scale = crit and mult * output.CritMultiplier or mult
+		low, high = low * scale, high * scale
+	end
+	local normalAvg = low / 2 + high / 2
+	local luckyAvg = low / 3 + 2 * high / 3
+	return low, high, normalAvg * (1 - lucky) + luckyAvg * lucky, mult
+end
+
+function calcs.mitigateHit(low, high, avg, takenInc, takenMore, resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes, usesResistance, invertChance)
+	local effMult = (1 + takenInc / 100) * takenMore
+	local effectiveResist = resist
+	local normalHitResist = calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
+	local invertedHitResist = calcHitResist(-resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
+	if usesResistance then
+		if invertChance > 0 then
+			effectiveResist = normalHitResist * (1 - invertChance) + invertedHitResist * invertChance
+		else
+			effectiveResist = normalHitResist
+		end
+		effMult = effMult * (1 - effectiveResist / 100)
+	end
+	return low * effMult, high * effMult, avg * effMult, effMult, effectiveResist, normalHitResist, invertedHitResist
+end
+
 -- Generic multi-instance effective roll helpers (reusable for leech, ailments, etc.)
 
 --- Calculates the expected effective roll range for effects with limited active instances
@@ -628,6 +676,61 @@ local function getDmgTypeLeechPercent(resource, dmgType, skillModList, cfg, enem
 	return leech or 0
 end
 
+function calcs.addLeech(output, passTag, dmgType, allDmgActualAvg, dmgTypeAvg, dmgTypeMin, dmgTypeMax)
+	-- Subtract / Add this damage type's variable range only (assume other elements stay same)
+	local allDmgAssumedMin = allDmgActualAvg - (dmgTypeAvg - dmgTypeMin)
+	local allDmgAssumedMax = allDmgActualAvg + (dmgTypeMax - dmgTypeAvg)
+
+	-- Calculate ratio of total damage
+	local dmgTypeRatioAvg = dmgTypeAvg / allDmgActualAvg
+	local dmgTypeRatioMin = (allDmgAssumedMin > 0) and (dmgTypeMin / allDmgAssumedMin) or 0 -- protect against div by 0
+	local dmgTypeRatioMax = dmgTypeMax / allDmgAssumedMax
+
+	-- Apply ratio to capped damage (leech damage cap exists as of patch 0.5)
+	local leechableAvg = m_min(data.misc.LeechDmgCap, allDmgActualAvg) * dmgTypeRatioAvg
+	local leechableMin = m_min(data.misc.LeechDmgCap, allDmgAssumedMin) * dmgTypeRatioMin
+	local leechableMax = m_min(data.misc.LeechDmgCap, allDmgAssumedMax) * dmgTypeRatioMax
+
+	-- add resource-specific output values for each pass
+	for _, res in ipairs(baseResourceList) do
+		local leechPercent = (output[res .. "LeechFrom" .. dmgType] or 0) / 100
+		if leechPercent > 0 then
+			output[res .. "LeechAmount" .. passTag .. "Avg"] = output[res .. "LeechAmount" .. passTag .. "Avg"] + leechableAvg * leechPercent
+			output[res .. "LeechAmount" .. passTag .. "Min"] = output[res .. "LeechAmount" .. passTag .. "Min"] + leechableMin * leechPercent
+			output[res .. "LeechAmount" .. passTag .. "Max"] = output[res .. "LeechAmount" .. passTag .. "Max"] + leechableMax * leechPercent
+		end
+	end
+	return leechableMin, leechableMax, dmgTypeRatioMin, dmgTypeRatioMax
+end
+
+-- Leech conversion can copy an existing modifier to another damage type.
+-- With no source in either hierarchy there is nothing to copy or scale.
+local leechNames = {}
+for _, res in ipairs(baseResourceList) do
+	leechNames["Damage"..res.."Leech"] = true
+	leechNames["SelfDamage"..res.."Leech"] = true
+	leechNames["ElementalDamage"..res.."Leech"] = true
+	for _, name in ipairs(dmgTypeList) do
+		leechNames[name.."Damage"..res.."Leech"] = true
+	end
+end
+
+local function hasLeechSource(store)
+	while store do
+		if store.mods then
+			for name in pairs(leechNames) do
+				if store.mods[name] then return true end
+			end
+		else
+			for _, mod in ipairs(store) do
+				if leechNames[mod.name] then return true end
+			end
+		end
+		store = store.parent
+	end
+	return false
+end
+
 --- Calculates leech amount for highest active instance per a hand/skill,
 --- accounts for damage variance and crit share.
 ---@param handOutput table output table (globalOutput, output.MainHand, or output.OffHand)
@@ -677,6 +780,174 @@ local function calcPooledDualWieldLeech(mhOutput, ohOutput, res, mhInstances, oh
 		pooledInstances
 	)
 	return pooledAmount
+end
+
+function calcs.buildDamageConversion(activeSkill, skillModList, skillCfg)
+	activeSkill.conversionTable = wipeTable(activeSkill.conversionTable)
+	activeSkill.gainTable = wipeTable(activeSkill.gainTable)
+
+	-- Initialize conversion tables
+	for _, type in ipairs(dmgTypeList) do
+		activeSkill.conversionTable[type] = {}
+		activeSkill.gainTable[type] = {}
+		for _, otherType in ipairs(dmgTypeList) do
+			activeSkill.conversionTable[type][otherType] = 0
+		end
+	end
+
+	-- First step: Process skill conversion
+	for _, damageType in ipairs(dmgTypeList) do
+		local skillConv, skillTotal = processDamageConversion(skillModList, skillCfg, damageType, true)
+		for toType, amount in pairs(skillConv) do
+			activeSkill.conversionTable[damageType][toType] = amount
+		end
+		activeSkill.conversionTable[damageType].mult = 1 - m_min(skillTotal / 100, 1)
+	end
+
+	-- Second step: Process global conversion and gains
+	for _, damageType in ipairs(dmgTypeList) do
+		local tempConversions = {}
+
+		-- Handle global conversion of unconverted damage first
+		if activeSkill.conversionTable[damageType].mult > 0 then
+			local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, damageType)
+			if globalTotal > 0 then
+				local unconvertedMult = activeSkill.conversionTable[damageType].mult
+				tempConversions[damageType] = {
+					mult = unconvertedMult * (1 - globalTotal / 100),
+					conv = {}
+				}
+				for globalToType, globalAmount in pairs(globalConv) do
+					tempConversions[damageType].conv[globalToType] = unconvertedMult * globalAmount
+				end
+			end
+		end
+
+		-- Process global conversion on skill-converted damage
+		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
+			if amount > 0 and toType ~= "mult" then
+				local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, toType)
+				if globalTotal > 0 then
+					tempConversions[toType] = {
+						base = amount * (1 - globalTotal / 100),
+						conv = {}
+					}
+					for globalToType, globalAmount in pairs(globalConv) do
+						tempConversions[toType].conv[globalToType] = amount * globalAmount
+					end
+				end
+			end
+		end
+
+		-- Apply all conversions simultaneously: set every remaining share first, then add every conversion.
+		-- Doing both in one pass made the result depend on pairs() order: an addition to a type was lost
+		-- when that type's own share was set after it (e.g. a skill's own conversion to Fire plus a global
+		-- conversion to Fire).
+		for _, fromType in ipairs(dmgTypeList) do
+			local data = tempConversions[fromType]
+			if data then
+				if fromType == damageType then
+					activeSkill.conversionTable[damageType].mult = data.mult
+				else
+					activeSkill.conversionTable[damageType][fromType] = data.base
+				end
+			end
+		end
+		for _, fromType in ipairs(dmgTypeList) do
+			local data = tempConversions[fromType]
+			if data then
+				for _, toType in ipairs(dmgTypeList) do
+					if data.conv[toType] then
+						activeSkill.conversionTable[damageType][toType] =
+							(activeSkill.conversionTable[damageType][toType] or 0) + data.conv[toType]
+					end
+				end
+			end
+		end
+
+		-- The game stores each final conversion destination as a whole percent.
+		local convertedTotal = 0
+		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
+			if toType ~= "mult" then
+				local conversion = round(amount * 100)
+				activeSkill.conversionTable[damageType][toType] = conversion / 100
+				convertedTotal = convertedTotal + conversion
+			end
+		end
+		activeSkill.conversionTable[damageType].mult = 1 - m_min(convertedTotal / 100, 1)
+
+	end
+end
+
+function calcs.buildDamageGain(activeSkill, skillModList, skillCfg)
+	for _, damageType in ipairs(dmgTypeList) do
+		activeSkill.gainTable[damageType] = {}
+		for _, toType in ipairs(dmgTypeList) do
+			local globalGain = m_max(skillModList:Sum("BASE", skillCfg, calcs.damageQueries.gain(damageType, toType)), 0)
+			local skillGain = m_max(skillModList:Sum("BASE", skillCfg, calcs.damageQueries.skillGain(damageType, toType)), 0)
+			if skillModList:Flag(skillCfg, "DamageGainIsOnlyCold") and toType ~= "Cold" then
+				activeSkill.gainTable[damageType]["Cold"] = (activeSkill.gainTable[damageType]["Cold"] or 0) + (globalGain + skillGain) / 100
+			else
+				activeSkill.gainTable[damageType][toType] = (activeSkill.gainTable[damageType][toType] or 0) + (globalGain + skillGain) / 100
+			end
+		end
+	end
+end
+
+function calcs.baseHit(skillModList, enemyDB, source, output, activeSkill, skillData, cfg, conversion, gain, breakdown)
+	-- Calculate base hit damage
+	for _, damageType in ipairs(dmgTypeList) do
+		local damageTypeMin = damageType.."Min"
+		local damageTypeMax = damageType.."Max"
+		local baseMultiplier = activeSkill.activeEffect.grantedEffectLevel.baseMultiplier or skillData.baseMultiplier or 1
+		local addedMin = skillModList:Sum("BASE", cfg, damageTypeMin) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMin)
+		local addedMax = skillModList:Sum("BASE", cfg, damageTypeMax) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMax)
+		local addedMult = calcLib.mod(skillModList, cfg, "Added"..damageType.."Damage", "AddedDamage")
+		local baseMin = ((source[damageTypeMin] or 0) + (source[damageType.."BonusMin"] or 0) + (addedMin * addedMult)) * baseMultiplier
+		local baseMax = ((source[damageTypeMax] or 0) + (source[damageType.."BonusMax"] or 0) + (addedMax * addedMult)) * baseMultiplier
+		output[damageTypeMin.."Base"] = baseMin
+		output[damageTypeMax.."Base"] = baseMax
+		if breakdown then
+			breakdown[damageType] = { damageTypes = { } }
+			if baseMin ~= 0 or baseMax ~= 0 then
+				t_insert(breakdown[damageType], "Base damage:")
+				local plus = ""
+				if (source[damageTypeMin] or 0) ~= 0 or (source[damageTypeMax] or 0) ~= 0 then
+					t_insert(breakdown[damageType], s_format("%d to %d ^8(damage from %s)", source[damageTypeMin], source[damageTypeMax], source.type and "weapon" or "skill"))
+				end
+				if addedMin ~= 0 or addedMax ~= 0 then
+					t_insert(breakdown[damageType], s_format("%s%d to %d ^8(added damage)", plus, addedMin, addedMax))
+					if addedMult ~= 1 then
+						t_insert(breakdown[damageType], s_format("x %.2f ^8(added damage multiplier)", addedMult))
+					end
+				end
+				if baseMultiplier ~= 1 then
+					t_insert(breakdown[damageType], s_format("x %.2f ^8(base damage multiplier)", baseMultiplier))
+				end
+			end
+		end
+	end
+end
+
+function calcs.damageRanges(activeSkill, output, cfg)
+	local ranges = {}
+	for i, damageType in ipairs(dmgTypeList) do
+		local damageTypeMin = damageType.."Min"
+		local damageTypeMax = damageType.."Max"
+		local convMult = activeSkill.conversionTable[damageType].mult
+		local convertedMin, convertedMax = calcConvertedDamage(activeSkill, output, cfg, damageType)
+		local gainedMin, gainedMax = calcGainedDamage(activeSkill, output, cfg, damageType)
+		local baseMin = output[damageTypeMin.."Base"]
+		local baseMax = output[damageTypeMax.."Base"]
+		local summedMin = baseMin * convMult + convertedMin + gainedMin
+		local summedMax = baseMax * convMult + convertedMax + gainedMax
+		ranges[i-1] = {
+			convertedMin = convertedMin, convertedMax = convertedMax,
+			gainedMin = gainedMin, gainedMax = gainedMax,
+			summedMin = summedMin, summedMax = summedMax,
+		}
+	end
+	return ranges
 end
 
 -- Performs all offensive calculations
@@ -2662,100 +2933,10 @@ function calcs.offence(env, actor, activeSkill)
 	end
 
 	-- Calculate damage conversion percentages
-	activeSkill.conversionTable = wipeTable(activeSkill.conversionTable)
-	activeSkill.gainTable = wipeTable(activeSkill.gainTable)
-
-	-- Initialize conversion tables
-	for _, type in ipairs(dmgTypeList) do
-		activeSkill.conversionTable[type] = {}
-		activeSkill.gainTable[type] = {}
-		for _, otherType in ipairs(dmgTypeList) do
-			activeSkill.conversionTable[type][otherType] = 0
-		end
-	end
-
-	-- First step: Process skill conversion
-	for _, damageType in ipairs(dmgTypeList) do
-		local skillConv, skillTotal = processDamageConversion(skillModList, skillCfg, damageType, true)
-		for toType, amount in pairs(skillConv) do
-			activeSkill.conversionTable[damageType][toType] = amount
-		end
-		activeSkill.conversionTable[damageType].mult = 1 - m_min(skillTotal / 100, 1)
-	end
-
-	-- Second step: Process global conversion and gains
-	for _, damageType in ipairs(dmgTypeList) do
-		local tempConversions = {}
-
-		-- Handle global conversion of unconverted damage first
-		if activeSkill.conversionTable[damageType].mult > 0 then
-			local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, damageType)
-			if globalTotal > 0 then
-				local unconvertedMult = activeSkill.conversionTable[damageType].mult
-				tempConversions[damageType] = {
-					mult = unconvertedMult * (1 - globalTotal / 100),
-					conv = {}
-				}
-				for globalToType, globalAmount in pairs(globalConv) do
-					tempConversions[damageType].conv[globalToType] = unconvertedMult * globalAmount
-				end
-			end
-		end
-
-		-- Process global conversion on skill-converted damage
-		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
-			if amount > 0 and toType ~= "mult" then
-				local globalConv, globalTotal = processDamageConversion(skillModList, skillCfg, toType)
-				if globalTotal > 0 then
-					tempConversions[toType] = {
-						base = amount * (1 - globalTotal / 100),
-						conv = {}
-					}
-					for globalToType, globalAmount in pairs(globalConv) do
-						tempConversions[toType].conv[globalToType] = amount * globalAmount
-					end
-				end
-			end
-		end
-
-		-- Apply all conversions simultaneously: set every remaining share first, then add every conversion.
-		-- Doing both in one pass made the result depend on pairs() order: an addition to a type was lost
-		-- when that type's own share was set after it (e.g. a skill's own conversion to Fire plus a global
-		-- conversion to Fire).
-		for _, fromType in ipairs(dmgTypeList) do
-			local data = tempConversions[fromType]
-			if data then
-				if fromType == damageType then
-					activeSkill.conversionTable[damageType].mult = data.mult
-				else
-					activeSkill.conversionTable[damageType][fromType] = data.base
-				end
-			end
-		end
-		for _, fromType in ipairs(dmgTypeList) do
-			local data = tempConversions[fromType]
-			if data then
-				for _, toType in ipairs(dmgTypeList) do
-					if data.conv[toType] then
-						activeSkill.conversionTable[damageType][toType] =
-							(activeSkill.conversionTable[damageType][toType] or 0) + data.conv[toType]
-					end
-				end
-			end
-		end
-
-		-- The game stores each final conversion destination as a whole percent.
-		local convertedTotal = 0
-		for toType, amount in pairs(activeSkill.conversionTable[damageType]) do
-			if toType ~= "mult" then
-				local conversion = round(amount * 100)
-				activeSkill.conversionTable[damageType][toType] = conversion / 100
-				convertedTotal = convertedTotal + conversion
-			end
-		end
-		activeSkill.conversionTable[damageType].mult = 1 - m_min(convertedTotal / 100, 1)
-
-	end
+	-- Native calculations return packed buffers for this invocation. Lua uses
+	-- the tables on activeSkill and ignores the trailing damageRanges arguments.
+	local packedOnly = calcs.nativeWorker and env.mode == "CALCULATOR" and not breakdown
+	local packedConversion = calcs.buildDamageConversion(activeSkill, skillModList, skillCfg, packedOnly)
 
 	-- Configure damage passes
 	local passList = { }
@@ -4396,78 +4577,24 @@ function calcs.offence(env, actor, activeSkill)
 		--Calculate reservation DPS
 		globalOutput.ReservationDpsMultiplier = 100 / (100 - enemyDB:Sum("BASE", nil, "LifeReservationPercent"))
 
-		for _, damageType in ipairs(dmgTypeList) do
-			activeSkill.gainTable[damageType] = {}
-			for _, toType in ipairs(dmgTypeList) do
-				local globalGain = m_max(skillModList:Sum("BASE", skillCfg,
-					"DamageAs"..toType,
-					"DamageGainAs"..toType,
-					damageType.."DamageAs"..toType,
-					damageType.."DamageGainAs"..toType,
-					isElemental[damageType] and "ElementalDamageAs"..toType or nil,
-					isElemental[damageType] and "ElementalDamageGainAs"..toType or nil,
-					damageType ~= "Chaos" and "NonChaosDamageAs"..toType or nil,
-					damageType ~= "Chaos" and "NonChaosDamageGainAs"..toType or nil), 0)
-				local skillGain = m_max(skillModList:Sum("BASE", skillCfg,
-					"SkillDamageGainAs"..toType,
-					"Skill"..damageType.."DamageGainAs"..toType,
-					isElemental[damageType] and "SkillElementalDamageGainAs"..toType or nil,
-					damageType ~= "Chaos" and "SkillNonChaosDamageGainAs"..toType or nil), 0)
-				if skillModList:Flag(skillCfg, "DamageGainIsOnlyCold") and toType ~= "Cold" then
-					activeSkill.gainTable[damageType]["Cold"] = (activeSkill.gainTable[damageType]["Cold"] or 0) + (globalGain + skillGain) / 100
-				else
-					activeSkill.gainTable[damageType][toType] = (activeSkill.gainTable[damageType][toType] or 0) + (globalGain + skillGain) / 100
-				end
-			end
-		end
+		local packedGain = calcs.buildDamageGain(activeSkill, skillModList, skillCfg, packedOnly)
 
-		-- Calculate base hit damage
-		for _, damageType in ipairs(dmgTypeList) do
+		local ranges = calcs.baseHit(skillModList, enemyDB, source, output, activeSkill, skillData, cfg, packedOnly and packedConversion, packedGain, breakdown)
+			or calcs.damageRanges(activeSkill, output, cfg, packedConversion, packedGain)
+		for i, damageType in ipairs(dmgTypeList) do
+			local range = ranges[i-1]
 			local damageTypeMin = damageType.."Min"
 			local damageTypeMax = damageType.."Max"
-			local baseMultiplier = activeSkill.activeEffect.grantedEffectLevel.baseMultiplier or skillData.baseMultiplier or 1
-			local addedMin = skillModList:Sum("BASE", cfg, damageTypeMin) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMin)
-			local addedMax = skillModList:Sum("BASE", cfg, damageTypeMax) + enemyDB:Sum("BASE", cfg, "Self"..damageTypeMax)
-			local addedMult = calcLib.mod(skillModList, cfg, "Added"..damageType.."Damage", "AddedDamage")
-			local baseMin = ((source[damageTypeMin] or 0) + (source[damageType.."BonusMin"] or 0) + (addedMin * addedMult)) * baseMultiplier
-			local baseMax = ((source[damageTypeMax] or 0) + (source[damageType.."BonusMax"] or 0) + (addedMax * addedMult)) * baseMultiplier
-			output[damageTypeMin.."Base"] = baseMin
-			output[damageTypeMax.."Base"] = baseMax
-			if breakdown then
-				breakdown[damageType] = { damageTypes = { } }
-				if baseMin ~= 0 or baseMax ~= 0 then
-					t_insert(breakdown[damageType], "Base damage:")
-					local plus = ""
-					if (source[damageTypeMin] or 0) ~= 0 or (source[damageTypeMax] or 0) ~= 0 then
-						t_insert(breakdown[damageType], s_format("%d to %d ^8(damage from %s)", source[damageTypeMin], source[damageTypeMax], source.type and "weapon" or "skill"))
-					end
-					if addedMin ~= 0 or addedMax ~= 0 then
-						t_insert(breakdown[damageType], s_format("%s%d to %d ^8(added damage)", plus, addedMin, addedMax))
-						if addedMult ~= 1 then
-							t_insert(breakdown[damageType], s_format("x %.2f ^8(added damage multiplier)", addedMult))
-						end
-					end
-					if baseMultiplier ~= 1 then
-						t_insert(breakdown[damageType], s_format("x %.2f ^8(base damage multiplier)", baseMultiplier))
-					end
-				end
-			end
-		end
-
-		for _, damageType in ipairs(dmgTypeList) do
-			local damageTypeMin = damageType.."Min"
-			local damageTypeMax = damageType.."Max"
-			local convMult = activeSkill.conversionTable[damageType].mult
-			local convertedMin, convertedMax = calcConvertedDamage(activeSkill, output, cfg, damageType)
-			local gainedMin, gainedMax = calcGainedDamage(activeSkill, output, cfg, damageType)
+			local convertedMin, convertedMax = range.convertedMin, range.convertedMax
+			local gainedMin, gainedMax = range.gainedMin, range.gainedMax
 			local baseMin = output[damageTypeMin.."Base"]
 			local baseMax = output[damageTypeMax.."Base"]
-			local summedMin = baseMin * convMult + convertedMin + gainedMin
-			local summedMax = baseMax * convMult + convertedMax + gainedMax
+			local summedMin, summedMax = range.summedMin, range.summedMax
 			output[damageType.."SummedMinBase"] = summedMin
 			output[damageType.."SummedMaxBase"] = summedMax
 			if breakdown then
 				if (baseMin ~= 0 or baseMax ~= 0) then
+					local convMult = activeSkill.conversionTable[damageType].mult
 					if convMult ~= 1 then
 						t_insert(breakdown[damageType], s_format("x %g ^8(%g%% converted to other damage types)", convMult, (1-convMult)*100))
 					end
@@ -4531,20 +4658,7 @@ function calcs.offence(env, actor, activeSkill)
 							t_insert(breakdown[damageType], s_format("x %.2f ^8(aggregated max warcry exerted effect modifier)", globalOutput.MaxOffensiveWarcryEffect))
 						end
 					end
-					if activeSkill.skillModList:Flag(nil, "Condition:WarcryMaxHit") then
-						output.allMult = output.ScaledDamageEffect * output.FistOfWarDamageEffect * output.AncestralCallDamageEffect * output.AncestralEmpowermentDamageEffect * output.AncestralEmpowermentCombinedDamageEffect * globalOutput.MaxOffensiveWarcryEffect
-					else
-						output.allMult = output.ScaledDamageEffect * output.FistOfWarDamageEffect * output.AncestralCallDamageEffect * output.AncestralEmpowermentDamageEffect * output.AncestralEmpowermentCombinedDamageEffect * globalOutput.OffensiveWarcryEffect
-					end
-					local allMult = output.allMult
-					if pass == 1 then
-						-- Apply crit multiplier
-						allMult = allMult * output.CritMultiplier
-					end
-					if not skillData.unscalableDamage then
-						damageTypeHitMin = damageTypeHitMin * allMult
-						damageTypeHitMax = damageTypeHitMax * allMult
-					end
+					local warcry = skillModList:Flag(nil, "Condition:WarcryMaxHit") and globalOutput.MaxOffensiveWarcryEffect or globalOutput.OffensiveWarcryEffect
 					if skillModList:Flag(cfg, "LuckyHits")
 					or (pass == 2 and damageType == "Lightning" and skillModList:Flag(cfg, "LightningNoCritLucky"))
 					or (pass == 1 and skillModList:Flag(cfg, "CritLucky"))
@@ -4553,9 +4667,7 @@ function calcs.offence(env, actor, activeSkill)
 					else
 						damageTypeLuckyChance = m_min(skillModList:Sum("BASE", cfg, damageType.."LuckyHitsChance", "LuckyHitsChance"), 100) / 100
 					end
-					damageTypeHitAvgNotLucky = (damageTypeHitMin / 2 + damageTypeHitMax / 2)
-					damageTypeHitAvgLucky = (damageTypeHitMin / 3 + 2 * damageTypeHitMax / 3)
-					damageTypeHitAvg = damageTypeHitAvgNotLucky * (1 - damageTypeLuckyChance) + damageTypeHitAvgLucky * damageTypeLuckyChance
+					damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, output.allMult = calcs.rollHit(damageTypeHitMin, damageTypeHitMax, output, warcry, pass == 1, damageTypeLuckyChance, skillData.unscalableDamage)
 
 					-- Store pre-resist/armour/penetration hit damage for ailment calculations
 					if pass == 1 then
@@ -4662,25 +4774,13 @@ function calcs.offence(env, actor, activeSkill)
 						if skillFlags.trap or skillFlags.mine then
 							takenInc = takenInc + enemyDB:Sum("INC", nil, "TrapMineDamageTaken")
 						end
-						local effMult = (1 + takenInc / 100) * takenMore
 						local useRes = useThisResist(cfg,damageType)
-						local effectiveResist = resist
 						local cannotElePenIgnore = isElemental[damageType] and skillModList:Flag(cfg, "CannotElePenIgnore")
 						local ignoreNonNegativeEleRes = isElemental[damageType] and modDB:Flag(cfg, "IgnoreNonNegativeEleRes")
-						local normalHitResist = calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
-						local invertedHitResist = calcHitResist(-resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)
 						local usesResistance = cannotElePenIgnore or useRes
-						if usesResistance then
-							if isElemental[damageType] and invertChance > 0 then
-								effectiveResist = normalHitResist * (1 - invertChance) + invertedHitResist * invertChance
-							else
-								effectiveResist = normalHitResist
-							end
-							effMult = effMult * (1 - effectiveResist / 100)
-						end
-						damageTypeHitMin = damageTypeHitMin * effMult
-						damageTypeHitMax = damageTypeHitMax * effMult
-						damageTypeHitAvg = damageTypeHitAvg * effMult
+						local effMult, effectiveResist, normalHitResist, invertedHitResist
+						damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, effMult, effectiveResist, normalHitResist, invertedHitResist = calcs.mitigateHit(
+							damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, takenInc, takenMore, resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes, usesResistance, invertChance)
 						output[damageType.."EffMult"] = effMult
 						if pass == 2 and breakdown and (effMult ~= 1 or pen ~= 0 or sourceRes ~= damageType or invertChance > 0 or normalHitResist ~= resist) then
 							local ignored = not cannotElePenIgnore and ignoreNonNegativeEleRes and resist >= 0 and invertChance == 0
@@ -4749,6 +4849,7 @@ function calcs.offence(env, actor, activeSkill)
 
 		-- Leech (per-hand): Calculate % leeched, capped leechable damage, duration, instances, and Stage 1 base leech
 		local ghostReaver = skillModList:Flag(nil, "GhostReaver")
+		local hasLeech = hasLeechSource(skillModList) or hasLeechSource(enemyDB)
 		local leechPassData = breakdown and { Hit = { }, Crit = { } } or nil
 
 		-- Separate crit/non-crit pass from hit damage: leech needs final totalCritAvg/totalHitAvg for the LeechDmgCap
@@ -4784,7 +4885,7 @@ function calcs.offence(env, actor, activeSkill)
 
 					if skillFlags.totem then
 						output["LifeLeechFrom" .. dmgType] = noLifeLeech and 0 or skillModList:Sum("BASE", cfg, "DamageLifeLeechToPlayer")
-					else
+					elseif hasLeech then
 						output["LifeLeechFrom" .. dmgType] = noLifeLeech and 0 or getDmgTypeLeechPercent("Life", dmgType, skillModList, cfg, enemyDB)
 						output["ManaLeechFrom" .. dmgType] = noManaLeech and 0 or getDmgTypeLeechPercent("Mana", dmgType, skillModList, cfg, enemyDB)
 						output["EnergyShieldLeechFrom" .. dmgType] = noEnergyShieldLeech and 0 or getDmgTypeLeechPercent("EnergyShield", dmgType, skillModList, cfg, enemyDB)
@@ -4801,19 +4902,8 @@ function calcs.offence(env, actor, activeSkill)
 
 					-- Skip if there's no damage
 					if dmgTypeMax > 0 then
-						-- Subtract / Add this damage type's variable range only (assume other elements stay same)
-						local allDmgAssumedMin = allDmgActualAvg - (dmgTypeAvg - dmgTypeMin)
-						local allDmgAssumedMax = allDmgActualAvg + (dmgTypeMax - dmgTypeAvg)
-
-						-- Calculate ratio of total damage
-						local dmgTypeRatioAvg = dmgTypeAvg / allDmgActualAvg
-						local dmgTypeRatioMin = (allDmgAssumedMin > 0) and (dmgTypeMin / allDmgAssumedMin) or 0 -- protect against div by 0
-						local dmgTypeRatioMax = dmgTypeMax / allDmgAssumedMax
-
-						-- Apply ratio to capped damage (leech damage cap exists as of patch 0.5)
-						local leechableAvg = m_min(data.misc.LeechDmgCap, allDmgActualAvg) * dmgTypeRatioAvg
-						local leechableMin = m_min(data.misc.LeechDmgCap, allDmgAssumedMin) * dmgTypeRatioMin
-						local leechableMax = m_min(data.misc.LeechDmgCap, allDmgAssumedMax) * dmgTypeRatioMax
+						local leechableMin, leechableMax, dmgTypeRatioMin, dmgTypeRatioMax = calcs.addLeech(
+							output, passTag, dmgType, allDmgActualAvg, dmgTypeAvg, dmgTypeMin, dmgTypeMax)
 
 						if leechPassData then
 							leechPassData[passTag][dmgType] = {
@@ -4827,16 +4917,6 @@ function calcs.offence(env, actor, activeSkill)
 									EnergyShield = output["EnergyShieldLeechFrom" .. dmgType] or 0,
 								},
 							}
-						end
-
-						-- add resource-specific output values for each pass
-						for _, res in ipairs(baseResourceList) do
-							local leechPercent = (output[res .. "LeechFrom" .. dmgType] or 0) / 100
-							if leechPercent > 0 then
-								output[res .. "LeechAmount" .. passTag .. "Avg"] = output[res .. "LeechAmount" .. passTag .. "Avg"] + leechableAvg * leechPercent
-								output[res .. "LeechAmount" .. passTag .. "Min"] = output[res .. "LeechAmount" .. passTag .. "Min"] + leechableMin * leechPercent
-								output[res .. "LeechAmount" .. passTag .. "Max"] = output[res .. "LeechAmount" .. passTag .. "Max"] + leechableMax * leechPercent
-							end
 						end
 					end
 				end

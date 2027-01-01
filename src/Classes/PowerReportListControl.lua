@@ -7,6 +7,7 @@
 local t_insert = table.insert
 local t_remove = table.remove
 local t_sort = table.sort
+local s_format = string.format
 
 ---@class PowerReportListControl: ListControl
 local PowerReportListClass = newClass("PowerReportListControl", "ListControl")
@@ -122,12 +123,23 @@ function PowerReportListClass:OnSelClick(index, report, doubleClick)
 	end
 end
 
+local function formatPower(power, displayStat)
+	local text = formatNumSep(s_format("%"..displayStat.fmt, power))
+	if power > 0 then
+		return (displayStat.lowerIsBetter and colorCodes.NEGATIVE or colorCodes.POSITIVE) .. text
+	elseif power < 0 then
+		return (displayStat.lowerIsBetter and colorCodes.POSITIVE or colorCodes.NEGATIVE) .. text
+	end
+	return text
+end
+
+-- The report has thousands of rows, so the powers are only formatted for the rows that are drawn
 function PowerReportListClass:GetRowValue(column, index, report)
 	return column == 1 and report.type
 		or column == 2 and report.name
-		or column == 3 and report.powerStr
+		or column == 3 and formatPower(report.power, report.displayStat)
 		or column == 4 and (report.pathDist == 1000 and "Anoint" or report.pathDist)
-		or column == 5 and report.pathPowerStr
+		or column == 5 and (report.pathPowerStr or formatPower(report.pathPower, report.displayStat))
 		or ""
 end
 

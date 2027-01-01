@@ -2754,20 +2754,25 @@ function buildMode:LoadDBFile()
 	return self:LoadDB(xmlText, self.dbFileName)
 end
 
-function buildMode:SaveDB(fileName)
+function buildMode:SaveDB(fileName, powerSnapshot)
+	-- The displayed base and its calculator can precede an automatic level
+	-- update. Recreate that transition only for private worker requests.
+	local baseLevel = powerSnapshot and self.characterLevelAutoMode and self.calcsTab.mainEnv.player.level
+	local replayLevel = baseLevel and baseLevel ~= self.characterLevel
 	local dbXML = { elem = "PathOfBuilding2" }
 
 	-- Save Build section first
 	do
 		local node = { elem = "Build" }
 		self:Save(node)
+		if replayLevel then node.attrib.level = tostring(baseLevel) end
 		t_insert(dbXML, node)
 	end
 
 	-- Call on all savers to save their data in their respective sections
 	for elem, saver in pairsSortByKey(self.savers) do
 		local node = { elem = elem }
-		saver:Save(node)
+		saver:Save(node, powerSnapshot)
 		t_insert(dbXML, node)
 	end
 
@@ -2775,6 +2780,8 @@ function buildMode:SaveDB(fileName)
 	local xmlText, errMsg = common.xml.ComposeXML(dbXML)
 	if not xmlText then
 		launch:ShowErrMsg("Error saving '%s': %s", fileName, errMsg)
+	elseif replayLevel then
+		return "power-level=" .. baseLevel .. "," .. self.characterLevel .. "\n" .. xmlText
 	else
 		return xmlText
 	end

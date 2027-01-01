@@ -1452,7 +1452,7 @@ function ItemsTabClass:Load(xml, dbFileName)
 	self:ResetUndo()
 end
 
-function ItemsTabClass:Save(xml)
+function ItemsTabClass:Save(xml, powerSnapshot)
 	xml.attrib = {
 		activeItemSet = tostring(self.activeItemSetId),
 		weaponSet = tostring(self.activeItemSet.weaponSet),
@@ -1472,7 +1472,10 @@ function ItemsTabClass:Save(xml)
 				variantAlt5 = item.variantAlt5 and tostring(item.variantAlt5)
 			}
 		}
-		item:BuildAndParseRaw()
+		-- The power snapshot is written on every click, so it parses only a changed text
+		if not powerSnapshot or item:BuildRaw() ~= item.raw then
+			item:BuildAndParseRaw()
+		end
 		t_insert(child, item.raw)
 		local id = #item.buffModLines + 1
 		for _, modLine in ipairs(item.enchantModLines) do

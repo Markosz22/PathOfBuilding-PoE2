@@ -27,7 +27,107 @@ local isElemental = { Fire = true, Cold = true, Lightning = true }
 local hitSourceList = {"Attack", "Spell"}
 local dmgTypeList = {"Physical", "Lightning", "Cold", "Fire", "Chaos"}
 
+-- Each damage type reads its cap, ordinary reduction and additional hit
+-- reduction. Elemental types also share a single ordinary reduction bucket.
+local reductionKeys = { inputs = {}, outputs = {}, elemental = {} }
+for i, damageType in ipairs(dmgTypeList) do
+	local name = damageType.."DamageReduction"
+	t_insert(reductionKeys.inputs, name.."Max")
+	t_insert(reductionKeys.inputs, name)
+	t_insert(reductionKeys.inputs, name.."WhenHit")
+	t_insert(reductionKeys.outputs, name.."Max")
+	t_insert(reductionKeys.outputs, "Base"..name)
+	t_insert(reductionKeys.outputs, "Base"..name.."WhenHit")
+	reductionKeys.elemental[i] = isElemental[damageType] or false
+end
+t_insert(reductionKeys.inputs, "ElementalDamageReduction")
+calcs.damageReductionKeys = reductionKeys
+
+function calcs.damageReductions(modDB, output)
+	for _, damageType in ipairs(dmgTypeList) do
+		output[damageType.."DamageReductionMax"] = m_min(modDB:Max(nil, damageType.."DamageReductionMax") or data.misc.DamageReductionCap, output.DamageReductionMax)
+
+		local base = m_max(0, modDB:Sum("BASE", nil, damageType.."DamageReduction", isElemental[damageType] and "ElementalDamageReduction"))
+		local typeMax = m_min(base, output[damageType.."DamageReductionMax"])
+		local globalMax = m_min(typeMax, output[damageType.."DamageReductionMax"])
+		output["Base"..damageType.."DamageReduction"] = globalMax
+
+		local baseWhenHit = globalMax + modDB:Sum("BASE", nil, damageType.."DamageReductionWhenHit")
+		local typeMaxWhenHit = m_min(baseWhenHit, output[damageType.."DamageReductionMax"])
+		local globalMaxWhenHit = m_min(typeMaxWhenHit, output[damageType.."DamageReductionMax"])
+		output["Base"..damageType.."DamageReductionWhenHit"] = globalMaxWhenHit
+	end
+	return false
+end
+
 local resistTypeList = { "Fire", "Cold", "Lightning", "Chaos" }
+
+calcs.resistTypeList = resistTypeList
+
+function calcs.resistances(modDB, output, breakdown)
+	for _, elem in ipairs(resistTypeList) do
+		local min, max, total, dotTotal, totemTotal, totemMax
+		min = data.misc.ResistFloor
+		total = modDB:Override(nil, elem.."Resist")
+		totemMax = modDB:Override(nil, "Totem"..elem.."ResistMax") or m_min(data.misc.MaxResistCap, modDB:Sum("BASE", nil, "Totem"..elem.."ResistMax", isElemental[elem] and "TotemElementalResistMax"))
+		totemTotal = modDB:Override(nil, "Totem"..elem.."Resist")
+		if not total then
+			local base = modDB:Sum("BASE", nil, elem.."Resist", isElemental[elem] and "ElementalResist")
+			local inc = m_max(calcLib.mod(modDB, nil, elem.."Resist", isElemental[elem] and "ElementalResist"), 0)
+			total = base * inc
+			local dotBase = modDB:Sum("BASE", { flags = ModFlag.Dot, keywordFlags = 0 }, elem.."Resist", isElemental[elem] and "ElementalResist")
+			dotTotal = dotBase * inc
+		end
+		if not totemTotal then
+			local base = modDB:Sum("BASE", nil, "Totem"..elem.."Resist", isElemental[elem] and "TotemElementalResist")
+			totemTotal = base * m_max(calcLib.mod(modDB, nil, "Totem"..elem.."Resist", isElemental[elem] and "TotemElementalResist"), 0)
+		end
+
+		-- Fractional resistances are truncated
+		total = m_modf(total)
+		-- Unnatural Resilience needs FireResistTotal before we calc FireResistMax
+		output[elem.."ResistTotal"] = total
+		if modDB:Flag(nil, "MaxBlockChanceModsApplyMaxResist") then
+			local blockMaxBonus = modDB:Override(nil, "BlockChanceMax") and 0 or modDB:Sum("BASE", nil, "BlockChanceMax")
+			max = modDB:Override(nil, elem.."ResistMax") or m_min(data.misc.MaxResistCap, modDB:Sum("BASE", nil, elem.."ResistMax", isElemental[elem] and "ElementalResistMax") + blockMaxBonus)
+		else
+			max = modDB:Override(nil, elem.."ResistMax") or m_min(data.misc.MaxResistCap, modDB:Sum("BASE", nil, elem.."ResistMax", isElemental[elem] and "ElementalResistMax"))
+		end
+
+		dotTotal = dotTotal and m_modf(dotTotal) or total
+		totemTotal = m_modf(totemTotal)
+		min = m_modf(min)
+		max = m_modf(max)
+		totemMax = m_modf(totemMax)
+
+		local final = m_max(m_min(total, max), min)
+		local dotFinal = m_max(m_min(dotTotal, max), min)
+		local totemFinal = m_max(m_min(totemTotal, totemMax), min)
+
+		output[elem.."Resist"] = final
+		output[elem.."ResistOverCap"] = m_max(0, total - max)
+		output[elem.."ResistOver75"] = m_max(0, final - 75)
+		output["Missing"..elem.."Resist"] = m_max(0, max - final)
+		output[elem.."ResistOverTime"] = dotFinal
+		output["Totem"..elem.."Resist"] = totemFinal
+		output["Totem"..elem.."ResistTotal"] = totemTotal
+		output["Totem"..elem.."ResistOverCap"] = m_max(0, totemTotal - totemMax)
+		output["MissingTotem"..elem.."Resist"] = m_max(0, totemMax - totemFinal)
+		if breakdown then
+			breakdown[elem.."Resist"] = {
+				"Min: "..min.."%",
+				"Max: "..max.."%",
+				"Total: "..total.."%",
+			}
+			breakdown["Totem"..elem.."Resist"] = {
+				"Min: "..min.."%",
+				"Max: "..totemMax.."%",
+				"Total: "..totemTotal.."%",
+			}
+		end
+	end
+	return false
+end
 
 -- Calculate hit chance
 function calcs.hitChance(evasion, accuracy, uncapped)
@@ -815,6 +915,113 @@ local function calcRecoup(output, breakdown, modDB, recoup, recoupType, damageTy
 		end
 	end
 end
+local resourceTypes = {
+	{ name = "Armour", mods = { "Armour", "ArmourAndEvasion", "Defences" }, modsTotal = { "ArmourTotal" }, defence = true },
+	{ name = "Evasion", mods = { "Evasion", "ArmourAndEvasion", "Defences" }, modsTotal = { "EvasionTotal" }, defence = true },
+	{ name = "EnergyShield", mods = { "EnergyShield", "Defences" }, modsTotal = { "EnergyShieldTotal" }, defence = true },
+	{ name = "Life", mods = { "Life" }, modsTotal = { "LifeTotal" } },
+	{ name = "Mana", mods = { "Mana" }, modsTotal = { "ManaTotal" } },
+	{ name = "Ward", mods = { "Ward", "Defences" }, modsTotal = { "WardTotal" }, defence = true },
+}
+local resourceSlots = { "Helmet", "Gloves", "Boots", "Body Armour", "Weapon 2", "Weapon 3" }
+calcs.resourceTypes = resourceTypes
+calcs.resourceSlots = resourceSlots
+
+-- Keep slot and result indices aligned with the native arrays.
+function calcs.convertResources(actor)
+	local modDB, output, breakdown = actor.modDB, actor.output, actor.breakdown
+	local resourceList = { }
+	for i, res in ipairs(resourceTypes) do
+		resourceList[i] = { name = res.name, defence = res.defence, mods = res.mods, modsTotal = res.modsTotal,
+			basePerSlot = { }, globalBase = 0, conversionRate = { } }
+	end
+	for _, source in ipairs(resourceList) do
+		output[source.name] = (output[source.name] or 0)
+		local totalConversion = 0
+		for _, target in ipairs(resourceList) do
+			local conversionRate = modDB:Flag(nil, source.name .. "CannotBeConverted") and 0 or modDB:Sum("BASE", nil, source.name .. "ConvertTo" .. target.name)
+			source.conversionRate[target.name] = m_min(conversionRate, 100)
+			totalConversion = totalConversion + source.conversionRate[target.name]
+		end
+		if totalConversion > 100 then
+			local factor = 100 / totalConversion
+			totalConversion = 100
+			for name, val in ipairs(source.conversionRate) do
+				source.conversionRate[name] = val * factor
+			end
+		end
+		source.totalConversion = totalConversion
+		for j, slot in ipairs(resourceSlots) do
+			local item = actor.itemList[slot]
+			source.basePerSlot[j - 1] = item and item.armourData and item:GetArmourDataValue(source.name, actor.level) or 0
+			if source.name == "Ward" and slot == "Body Armour" and modDB:Flag(nil, "DoubleBodyArmourDefence") then
+				source.basePerSlot[j - 1] = source.basePerSlot[j - 1] * 2
+			end
+		end
+		source.totalBase = modDB:Sum("BASE", nil, unpack(source.modsTotal))
+	end
+	for _, source in ipairs(resourceList) do
+		local globalBase = modDB:Sum("BASE", nil, unpack(source.mods)) + source.globalBase
+		local globalOverride = modDB:Override(nil, unpack(source.mods))
+		if globalOverride then
+			globalBase = globalOverride
+		end
+		local totalBase = source.totalBase
+		for _, target in ipairs(resourceList) do
+			if source.name ~= target.name then
+				if source.defence then
+					local gainRate = modDB:Sum("BASE", nil, source.name .. "GainAs" .. target.name)
+					local rate = source.conversionRate[target.name] + gainRate
+					if rate > 0 then
+						for j, slot in ipairs(resourceSlots) do
+							if source.basePerSlot[j - 1] > 0 then
+								local targetBase = source.basePerSlot[j - 1] * rate / 100
+								if target.defence then
+									target.basePerSlot[j - 1] = target.basePerSlot[j - 1] + targetBase
+								else
+									target.globalBase = target.globalBase + targetBase
+								end
+								if breakdown then
+									breakdown.slot(slot, source.name .. " to " .. target.name .. " conversion", { slotName = slot }, targetBase, nil, unpack(target.mods))
+								end
+								source.basePerSlot[j - 1] = source.basePerSlot[j - 1] * (100 - source.totalConversion) / 100
+							end
+						end
+						local targetBase = globalBase * rate / 100
+						local targetTotalBase = totalBase * rate / 100
+						target.globalBase = target.globalBase + targetBase
+						target.totalBase = target.totalBase + targetTotalBase
+						if breakdown then
+							breakdown.slot("Global", source.name .. " to " .. target.name .. " conversion", nil, targetBase, nil, unpack(target.mods))
+						end
+					end
+				else
+					local gainRate = modDB:Sum("BASE", nil, source.name .. "GainAs" .. target.name)
+					local rate = source.conversionRate[target.name] + gainRate
+					if rate > 0 then
+						local targetBase = round(globalBase * rate / 100)
+						local targetTotalBase = round(totalBase * rate / 100)
+						target.globalBase = target.globalBase + targetBase
+						target.totalBase = target.totalBase + targetTotalBase
+						if breakdown then
+							breakdown.slot("Conversion", source.name .. " to " .. target.name, nil, targetBase, nil, unpack(target.mods))
+						end
+					end
+				end
+			end
+		end
+		if source.defence then
+			source.globalBase = globalBase * (100 - source.totalConversion) / 100
+			source.totalBase = totalBase * (100 - source.totalConversion) / 100
+		end
+	end
+	local result = { }
+	for i, source in ipairs(resourceList) do
+		result[i - 1] = source
+	end
+	return result
+end
+
 -- Performs all ingame and related defensive calculations
 function calcs.defence(env, actor)
 	---@type ModDB
@@ -954,67 +1161,7 @@ function calcs.defence(env, actor)
 		end
 	end
 
-	for _, elem in ipairs(resistTypeList) do
-		local min, max, total, dotTotal, totemTotal, totemMax
-		min = data.misc.ResistFloor
-		total = modDB:Override(nil, elem.."Resist")
-		totemMax = modDB:Override(nil, "Totem"..elem.."ResistMax") or m_min(data.misc.MaxResistCap, modDB:Sum("BASE", nil, "Totem"..elem.."ResistMax", isElemental[elem] and "TotemElementalResistMax"))
-		totemTotal = modDB:Override(nil, "Totem"..elem.."Resist")
-		if not total then
-			local base = modDB:Sum("BASE", nil, elem.."Resist", isElemental[elem] and "ElementalResist")
-			local inc = m_max(calcLib.mod(modDB, nil, elem.."Resist", isElemental[elem] and "ElementalResist"), 0)
-			total = base * inc
-			local dotBase = modDB:Sum("BASE", { flags = ModFlag.Dot, keywordFlags = 0 }, elem.."Resist", isElemental[elem] and "ElementalResist")
-			dotTotal = dotBase * inc
-		end
-		if not totemTotal then
-			local base = modDB:Sum("BASE", nil, "Totem"..elem.."Resist", isElemental[elem] and "TotemElementalResist")
-			totemTotal = base * m_max(calcLib.mod(modDB, nil, "Totem"..elem.."Resist", isElemental[elem] and "TotemElementalResist"), 0)
-		end
-
-		-- Fractional resistances are truncated
-		total = m_modf(total)
-		-- Unnatural Resilience needs FireResistTotal before we calc FireResistMax
-		output[elem.."ResistTotal"] = total
-		if modDB:Flag(nil, "MaxBlockChanceModsApplyMaxResist") then
-			local blockMaxBonus = modDB:Override(nil, "BlockChanceMax") and 0 or modDB:Sum("BASE", nil, "BlockChanceMax")
-			max = modDB:Override(nil, elem.."ResistMax") or m_min(data.misc.MaxResistCap, modDB:Sum("BASE", nil, elem.."ResistMax", isElemental[elem] and "ElementalResistMax") + blockMaxBonus)
-		else
-			max = modDB:Override(nil, elem.."ResistMax") or m_min(data.misc.MaxResistCap, modDB:Sum("BASE", nil, elem.."ResistMax", isElemental[elem] and "ElementalResistMax"))
-		end
-
-		dotTotal = dotTotal and m_modf(dotTotal) or total
-		totemTotal = m_modf(totemTotal)
-		min = m_modf(min)
-		max = m_modf(max)
-		totemMax = m_modf(totemMax)
-
-		local final = m_max(m_min(total, max), min)
-		local dotFinal = m_max(m_min(dotTotal, max), min)
-		local totemFinal = m_max(m_min(totemTotal, totemMax), min)
-
-		output[elem.."Resist"] = final
-		output[elem.."ResistOverCap"] = m_max(0, total - max)
-		output[elem.."ResistOver75"] = m_max(0, final - 75)
-		output["Missing"..elem.."Resist"] = m_max(0, max - final)
-		output[elem.."ResistOverTime"] = dotFinal
-		output["Totem"..elem.."Resist"] = totemFinal
-		output["Totem"..elem.."ResistTotal"] = totemTotal
-		output["Totem"..elem.."ResistOverCap"] = m_max(0, totemTotal - totemMax)
-		output["MissingTotem"..elem.."Resist"] = m_max(0, totemMax - totemFinal)
-		if breakdown then
-			breakdown[elem.."Resist"] = {
-				"Min: "..min.."%",
-				"Max: "..max.."%",
-				"Total: "..total.."%",
-			}
-			breakdown["Totem"..elem.."Resist"] = {
-				"Min: "..min.."%",
-				"Max: "..totemMax.."%",
-				"Total: "..totemTotal.."%",
-			}
-		end
-	end
+	calcs.resistances(modDB, output, breakdown)
 
 	if breakdown then
 		breakdown.Ward = { slots = { } }
@@ -1382,107 +1529,23 @@ function calcs.defence(env, actor)
 			end
 		end
 
-		local resourceList = {
-			{ name = "Armour", basePerSlot = {}, globalBase = 0, conversionRate = { }, mods = { "Armour", "ArmourAndEvasion", "Defences" }, modsTotal = { "ArmourTotal" }, defence = true },
-			{ name = "Evasion", basePerSlot = {}, globalBase = 0, conversionRate = { }, mods = { "Evasion", "ArmourAndEvasion", "Defences" }, modsTotal = { "EvasionTotal" }, defence = true },
-			{ name = "EnergyShield", basePerSlot = {}, globalBase = 0, conversionRate = { }, mods = { "EnergyShield", "Defences" }, modsTotal = { "EnergyShieldTotal" }, defence = true },
-			{ name = "Life", basePerSlot = {}, globalBase = 0, conversionRate = { }, mods = { "Life" }, modsTotal = { "LifeTotal" }, },
-			{ name = "Mana", basePerSlot = {}, globalBase = 0, conversionRate = { }, mods = { "Mana" }, modsTotal = { "ManaTotal" }, },
-			{ name = "Ward", basePerSlot = {}, globalBase = 0, conversionRate = { }, mods = { "Ward", "Defences" }, modsInc = modDB:Flag(nil, "EnergyShieldToWard") and { "EnergyShield" }, modsTotal = { "WardTotal" }, defence = true },
-		}
-		for _, source in ipairs(resourceList) do
-			output[source.name] = (output[source.name] or 0)
-			local totalConversion = 0
-			for _, target in ipairs(resourceList) do
-				local conversionRate = modDB:Flag(nil, source.name .. "CannotBeConverted") and 0 or modDB:Sum("BASE", nil, source.name .. "ConvertTo" .. target.name)
-				source.conversionRate[target.name] = m_min(conversionRate, 100)
-				totalConversion = totalConversion + source.conversionRate[target.name]
-			end
-			if totalConversion > 100 then
-				local factor = 100 / totalConversion
-				totalConversion = 100
-				for name, val in ipairs(source.conversionRate) do
-					source.conversionRate[name] = val * factor
-				end
-			end
-			source.totalConversion = totalConversion
-			for _, slot in pairs({"Helmet","Gloves","Boots","Body Armour","Weapon 2","Weapon 3"}) do
-				local item = actor.itemList[slot]
-				source.basePerSlot[slot] = item and item.armourData and item:GetArmourDataValue(source.name, actor.level) or 0
-				if source.name == "Ward" and slot == "Body Armour" and modDB:Flag(nil, "DoubleBodyArmourDefence") then
-					source.basePerSlot[slot] = source.basePerSlot[slot] * 2
-				end
-			end
-			source.totalBase = modDB:Sum("BASE", nil, unpack(source.modsTotal))
-		end
-		for _, source in ipairs(resourceList) do
-			local globalBase = modDB:Sum("BASE", nil, unpack(source.mods)) + source.globalBase
-			local globalOverride = modDB:Override(nil, unpack(source.mods))
-			if globalOverride then
-				globalBase = globalOverride
-			end
-			local totalBase = source.totalBase
-			for _, target in ipairs(resourceList) do
-				if source.name ~= target.name then
-					if source.defence then
-						local gainRate = modDB:Sum("BASE", nil, source.name .. "GainAs" .. target.name)
-						local rate = source.conversionRate[target.name] + gainRate
-						if rate > 0 then
-							for _, slot in pairs({ "Helmet", "Gloves", "Boots", "Body Armour", "Weapon 2", "Weapon 3" }) do
-								if source.basePerSlot[slot] > 0 then
-									local targetBase = source.basePerSlot[slot] * rate / 100
-									if target.defence then
-										target.basePerSlot[slot] = target.basePerSlot[slot] + targetBase
-									else
-										target.globalBase = target.globalBase + targetBase
-									end
-									if breakdown then
-										breakdown.slot(slot, source.name .. " to " .. target.name .. " conversion", { slotName = slot }, targetBase, nil, unpack(target.mods))
-									end
-									source.basePerSlot[slot] = source.basePerSlot[slot] * (100 - source.totalConversion) / 100
-								end
-							end
-							local targetBase = globalBase * rate / 100
-							local targetTotalBase = totalBase * rate / 100
-							target.globalBase = target.globalBase + targetBase
-							target.totalBase = target.totalBase + targetTotalBase
-							if breakdown then
-								breakdown.slot("Global", source.name .. " to " .. target.name .. " conversion", nil, targetBase, nil, unpack(target.mods))
-							end
-						end
-					else
-						local gainRate = modDB:Sum("BASE", nil, source.name .. "GainAs" .. target.name)
-						local rate = source.conversionRate[target.name] + gainRate
-						if rate > 0 then
-							local targetBase = round(globalBase * rate / 100)
-							local targetTotalBase = round(totalBase * rate / 100)
-							target.globalBase = target.globalBase + targetBase
-							target.totalBase = target.totalBase + targetTotalBase
-							if breakdown then
-								breakdown.slot("Conversion", source.name .. " to " .. target.name, nil, targetBase, nil, unpack(target.mods))
-							end
-						end
-					end
-				end
-			end
-			if source.defence then
-				source.globalBase = globalBase * (100 - source.totalConversion) / 100
-				source.totalBase = totalBase * (100 - source.totalConversion) / 100
-			end
-		end
-		for _, res in ipairs(resourceList) do
+		local wardFromShield = modDB:Flag(nil, "EnergyShieldToWard")
+		local resources = calcs.convertResources(actor)
+		for i, res in ipairs(resourceTypes) do
+			local base = resources[i - 1]
+			local modsInc = res.name == "Ward" and wardFromShield
 			if res.defence then
-				for _, slot in pairs({"Helmet","Gloves","Boots","Body Armour","Weapon 2","Weapon 3"}) do
+				for j, slot in ipairs(resourceSlots) do
 					local inc, more = calcLib.mods(modDB, { slotName = slot }, unpack(res.mods))
-					inc = inc + (res.modsInc and modDB:Sum("INC", { slotName = slot }, unpack(res.modsInc)) / 100 or 0)
-					output[res.name] = output[res.name] + res.basePerSlot[slot] * inc * more
+					inc = inc + (modsInc and modDB:Sum("INC", { slotName = slot }, "EnergyShield") / 100 or 0)
+					output[res.name] = output[res.name] + base.basePerSlot[j - 1] * inc * more
 				end
 				local inc, more = calcLib.mods(modDB, nil, unpack(res.mods))
-				inc = inc + (res.modsInc and modDB:Sum("INC", nil, unpack(res.modsInc)) / 100 or 0)
-				output[res.name] = output[res.name] + res.globalBase * inc * more + res.totalBase
+				inc = inc + (modsInc and modDB:Sum("INC", nil, "EnergyShield") / 100 or 0)
+				output[res.name] = output[res.name] + base.globalBase * inc * more + base.totalBase
 			else
-				modDB:NewMod("Extra"..res.name, "BASE", res.globalBase, "Conversion")
-				modDB:NewMod(res.name.."Total", "BASE", res.totalBase, "Conversion")
+				modDB:NewMod("Extra"..res.name, "BASE", base.globalBase, "Conversion")
+				modDB:NewMod(res.name.."Total", "BASE", base.totalBase, "Conversion")
 			end
 		end
 
@@ -1932,19 +1995,7 @@ function calcs.defence(env, actor)
 	-- Damage Reduction
 	output.DamageReductionMax = modDB:Max(nil, "DamageReductionMax") or data.misc.DamageReductionCap
 	modDB:NewMod("ArmourAppliesToPhysicalDamageTaken", "BASE", 100)
-	for _, damageType in ipairs(dmgTypeList) do
-		output[damageType.."DamageReductionMax"] = m_min(modDB:Max(nil, damageType.."DamageReductionMax") or data.misc.DamageReductionCap, output.DamageReductionMax)
-
-		local base = m_max(0, modDB:Sum("BASE", nil, damageType.."DamageReduction", isElemental[damageType] and "ElementalDamageReduction"))
-		local typeMax = m_min(base, output[damageType.."DamageReductionMax"])
-		local globalMax = m_min(typeMax, output[damageType.."DamageReductionMax"])
-		output["Base"..damageType.."DamageReduction"] = globalMax
-
-		local baseWhenHit = globalMax + modDB:Sum("BASE", nil, damageType.."DamageReductionWhenHit")
-		local typeMaxWhenHit = m_min(baseWhenHit, output[damageType.."DamageReductionMax"])
-		local globalMaxWhenHit = m_min(typeMaxWhenHit, output[damageType.."DamageReductionMax"])
-		output["Base"..damageType.."DamageReductionWhenHit"] = globalMaxWhenHit
-	end
+	calcs.damageReductions(modDB, output)
 
 	-- Miscellaneous: move speed, avoidance, weapon swap speed
 	output.MovementSpeedMod = modDB:Override(nil, "MovementSpeed") or (modDB:Flag(nil, "MovementSpeedEqualHighestLinkedPlayers") and actor.partyMembers.output.MovementSpeedMod or (round((1 + modDB:Sum("BASE", nil, "MovementSpeed")) * calcLib.mod(modDB, nil, "MovementSpeed"), 3)))
@@ -2101,18 +2152,16 @@ end
 
 -- function that iteratively reduces pools until life hits 0 to determine the number of hits it would take with given damage to die
 local function numberOfHitsToDie(output, actor, DamageIn)
-	local numHits = 0
+	local total = 0
 	DamageIn["cycles"] = DamageIn["cycles"] or 1
 	DamageIn["iterations"] = DamageIn["iterations"] or 0
 
 	-- Check damage in isn't 0
 	for _, damageType in ipairs(dmgTypeList) do
-		numHits = numHits + DamageIn[damageType]
+		total = total + DamageIn[damageType]
 	end
-	if numHits == 0 then
+	if total == 0 then
 		return m_huge
-	else
-		numHits = 0
 	end
 
 	local ward = output.Ward or 0
@@ -2172,6 +2221,11 @@ local function numberOfHitsToDie(output, actor, DamageIn)
 		DamageIn["TrackRecoupable"] = false
 		DamageIn["TrackLifeLossOverTime"] = false
 	end
+	return calcs.simulateHits(output, actor, DamageIn, poolTable)
+end
+
+function calcs.simulateHits(output, actor, DamageIn, poolTable)
+	local numHits = 0
 	local VaalArcticArmourHitsLeft = output.VaalArcticArmourLife
 	if DamageIn["cycles"] > 1 then
 		VaalArcticArmourHitsLeft = 0
@@ -2267,6 +2321,88 @@ local function numberOfHitsToDie(output, actor, DamageIn)
 	end
 	return m_max(numHits, 0)
 end
+calcs.damageShiftTypes = dmgTypeList
+function calcs.damageShifts(modDB, actor, output, breakdown)
+	--Damage Taken as
+	do
+		actor.damageShiftTable = wipeTable(actor.damageShiftTable)
+		actor.damageOverTimeShiftTable = wipeTable(actor.damageOverTimeShiftTable)
+		for _, damageType in ipairs(dmgTypeList) do
+			-- Build damage shift tables
+			local shiftTable = { }
+			local dotShiftTable = { }
+			local destTotal = 0
+			local dotDestinationTotal = 0
+			for _, destType in ipairs(dmgTypeList) do
+				if destType ~= damageType then
+					dotShiftTable[destType] = modDB:Sum("BASE", nil, damageType.."DamageTakenAs"..destType, isElemental[damageType] and "ElementalDamageTakenAs"..destType or nil)
+					dotDestinationTotal = dotDestinationTotal + dotShiftTable[destType]
+					shiftTable[destType] = dotShiftTable[destType] + modDB:Sum("BASE", nil, damageType.."DamageFromHitsTakenAs"..destType, isElemental[damageType] and "ElementalDamageFromHitsTakenAs"..destType or nil)
+					destTotal = destTotal + shiftTable[destType]
+				end
+			end
+			dotShiftTable[damageType] = m_max(100 - dotDestinationTotal, 0)
+			actor.damageOverTimeShiftTable[damageType] = dotShiftTable
+			shiftTable[damageType] = m_max(100 - destTotal, 0)
+			actor.damageShiftTable[damageType] = shiftTable
+
+			--add same type damage
+			output[damageType.."TakenDamage"] = output[damageType.."EnemyDamage"] * actor.damageShiftTable[damageType][damageType] / 100
+			if breakdown then
+				breakdown[damageType.."TakenDamage"] = {
+					label = "Taken",
+					rowList = { },
+					colList = {
+						{ label = "Type", key = "type" },
+						{ label = "Value", key = "value" },
+					},
+				}
+				t_insert(breakdown[damageType.."TakenDamage"].rowList, {
+					type = s_format("%s", damageType),
+					value = s_format("%d", output[damageType.."TakenDamage"]),
+				})
+			end
+		end
+		--converted damage types
+		for _, damageType in ipairs(dmgTypeList) do
+			for _, damageConvertedType in ipairs(dmgTypeList) do
+				if damageType ~= damageConvertedType then
+					local damage = output[damageType.."EnemyDamage"] * actor.damageShiftTable[damageType][damageConvertedType] / 100
+					output[damageConvertedType.."TakenDamage"] = output[damageConvertedType.."TakenDamage"] + damage
+					if breakdown and damage > 0 then
+						t_insert(breakdown[damageConvertedType.."TakenDamage"].rowList, {
+							type = s_format("%s", damageType),
+							value = s_format("%d", damage),
+						})
+					end
+				end
+			end
+		end
+		--total
+		output["totalTakenDamage"] = 0
+		if breakdown then
+			breakdown["totalTakenDamage"] = {
+				label = "Total damage taken from the enemy after taken as",
+				rowList = { },
+				colList = {
+					{ label = "Type", key = "type" },
+					{ label = "Value", key = "value" },
+				},
+			}
+		end
+		for _, damageType in ipairs(dmgTypeList) do
+			output["totalTakenDamage"] = output["totalTakenDamage"] + output[damageType.."TakenDamage"]
+			if breakdown then
+				t_insert(breakdown["totalTakenDamage"].rowList, {
+					type = s_format("%s", damageType),
+					value = s_format("%d", output[damageType.."TakenDamage"]),
+				})
+			end
+		end
+	end
+	return false
+end
+
 -- Performs all extra defensive calculations ( eg EHP, maxHit )
 function calcs.buildDefenceEstimations(env, actor)
 	local modDB = actor.modDB
@@ -2434,83 +2570,7 @@ function calcs.buildDefenceEstimations(env, actor)
 		end
 	end
 
-	--Damage Taken as
-	do
-		actor.damageShiftTable = wipeTable(actor.damageShiftTable)
-		actor.damageOverTimeShiftTable = wipeTable(actor.damageOverTimeShiftTable)
-		for _, damageType in ipairs(dmgTypeList) do
-			-- Build damage shift tables
-			local shiftTable = { }
-			local dotShiftTable = { }
-			local destTotal = 0
-			local dotDestinationTotal = 0
-			for _, destType in ipairs(dmgTypeList) do
-				if destType ~= damageType then
-					dotShiftTable[destType] = modDB:Sum("BASE", nil, damageType.."DamageTakenAs"..destType, isElemental[damageType] and "ElementalDamageTakenAs"..destType or nil)
-					dotDestinationTotal = dotDestinationTotal + dotShiftTable[destType]
-					shiftTable[destType] = dotShiftTable[destType] + modDB:Sum("BASE", nil, damageType.."DamageFromHitsTakenAs"..destType, isElemental[damageType] and "ElementalDamageFromHitsTakenAs"..destType or nil)
-					destTotal = destTotal + shiftTable[destType]
-				end
-			end
-			dotShiftTable[damageType] = m_max(100 - dotDestinationTotal, 0)
-			actor.damageOverTimeShiftTable[damageType] = dotShiftTable
-			shiftTable[damageType] = m_max(100 - destTotal, 0)
-			actor.damageShiftTable[damageType] = shiftTable
-
-			--add same type damage
-			output[damageType.."TakenDamage"] = output[damageType.."EnemyDamage"] * actor.damageShiftTable[damageType][damageType] / 100
-			if breakdown then
-				breakdown[damageType.."TakenDamage"] = {
-					label = "Taken",
-					rowList = { },
-					colList = {
-						{ label = "Type", key = "type" },
-						{ label = "Value", key = "value" },
-					},
-				}
-				t_insert(breakdown[damageType.."TakenDamage"].rowList, {
-					type = s_format("%s", damageType),
-					value = s_format("%d", output[damageType.."TakenDamage"]),
-				})
-			end
-		end
-		--converted damage types
-		for _, damageType in ipairs(dmgTypeList) do
-			for _, damageConvertedType in ipairs(dmgTypeList) do
-				if damageType ~= damageConvertedType then
-					local damage = output[damageType.."EnemyDamage"] * actor.damageShiftTable[damageType][damageConvertedType] / 100
-					output[damageConvertedType.."TakenDamage"] = output[damageConvertedType.."TakenDamage"] + damage
-					if breakdown and damage > 0 then
-						t_insert(breakdown[damageConvertedType.."TakenDamage"].rowList, {
-							type = s_format("%s", damageType),
-							value = s_format("%d", damage),
-						})
-					end
-				end
-			end
-		end
-		--total
-		output["totalTakenDamage"] = 0
-		if breakdown then
-			breakdown["totalTakenDamage"] = {
-				label = "Total damage taken from the enemy after taken as",
-				rowList = { },
-				colList = {
-					{ label = "Type", key = "type" },
-					{ label = "Value", key = "value" },
-				},
-			}
-		end
-		for _, damageType in ipairs(dmgTypeList) do
-			output["totalTakenDamage"] = output["totalTakenDamage"] + output[damageType.."TakenDamage"]
-			if breakdown then
-				t_insert(breakdown["totalTakenDamage"].rowList, {
-					type = s_format("%s", damageType),
-					value = s_format("%d", output[damageType.."TakenDamage"]),
-				})
-			end
-		end
-	end
+	calcs.damageShifts(modDB, actor, output, breakdown)
 
 	-- Damage taken multipliers/Degen calculations
 	output.AnyTakenReflect = false

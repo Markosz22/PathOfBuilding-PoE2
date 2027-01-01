@@ -430,6 +430,11 @@ local function calcBuffRadius(actor, key)
 		end
 	end
 end
+-- Overridden alongside the other calculations when the native backend is enabled.
+function calcs.nativeActorAttributes(modDB, output, breakdown, condList)
+	return false
+end
+
 local function calculateAttributes(modDB, output, breakdown, condList)
 	for _ = 1, 2 do -- Calculate twice because of circular dependency (X attribute higher than Y attribute)
 		for _, stat in ipairs({ "Str", "Dex", "Int" }) do
@@ -688,36 +693,38 @@ local function doActorAttribsConditions(env, actor)
 	end
 
 	-- Calculate total attributes
-	calculateAttributes(modDB, output, breakdown, condList)
-	output.TotalAttr = output.Str + output.Dex + output.Int
+	if not calcs.nativeActorAttributes(modDB, output, breakdown, condList) then
+		calculateAttributes(modDB, output, breakdown, condList)
+		output.TotalAttr = output.Str + output.Dex + output.Int
 
-	-- Special case for Devotion / Tribute
-	output.Devotion = modDB:Sum("BASE", nil, "Devotion")
-	output.Tribute = modDB:Sum("BASE", nil, "Tribute")
+		-- Special case for Devotion / Tribute
+		output.Devotion = modDB:Sum("BASE", nil, "Devotion")
+		output.Tribute = modDB:Sum("BASE", nil, "Tribute")
 
-	-- Add attribute bonuses
-	if not modDB:Flag(nil, "NoAttributeBonuses") then
-		local inherentAttributeMultiplier = 1
-		if modDB:Flag(nil, "DoubledInherentAttributeBonuses") then
-			inherentAttributeMultiplier = 2
-		end
-		if not modDB:Flag(nil, "NoStrengthAttributeBonuses") then
-			if not modDB:Flag(nil, "NoStrBonusToLife") then
-				if modDB:Flag(nil, "HalvesLifeFromStrength") then
-					modDB:NewMod("Life", "BASE", output.Str * 1 * inherentAttributeMultiplier, "Strength")
-				else
-					modDB:NewMod("Life", "BASE", output.Str * 2 * inherentAttributeMultiplier, "Strength")
+		-- Add attribute bonuses
+		if not modDB:Flag(nil, "NoAttributeBonuses") then
+			local inherentAttributeMultiplier = 1
+			if modDB:Flag(nil, "DoubledInherentAttributeBonuses") then
+				inherentAttributeMultiplier = 2
+			end
+			if not modDB:Flag(nil, "NoStrengthAttributeBonuses") then
+				if not modDB:Flag(nil, "NoStrBonusToLife") then
+					if modDB:Flag(nil, "HalvesLifeFromStrength") then
+						modDB:NewMod("Life", "BASE", output.Str * 1 * inherentAttributeMultiplier, "Strength")
+					else
+						modDB:NewMod("Life", "BASE", output.Str * 2 * inherentAttributeMultiplier, "Strength")
+					end
 				end
 			end
-		end
-		if not modDB:Flag(nil, "NoDexterityAttributeBonuses") then
-			if not modDB:Flag(nil, "NoDexBonusToAccuracy") then
-				modDB:NewMod("Accuracy", "BASE", output.Dex * (modDB:Override(nil, "DexAccBonusOverride") or data.misc.AccuracyPerDexBase) * inherentAttributeMultiplier, "Dexterity")
+			if not modDB:Flag(nil, "NoDexterityAttributeBonuses") then
+				if not modDB:Flag(nil, "NoDexBonusToAccuracy") then
+					modDB:NewMod("Accuracy", "BASE", output.Dex * (modDB:Override(nil, "DexAccBonusOverride") or data.misc.AccuracyPerDexBase) * inherentAttributeMultiplier, "Dexterity")
+				end
 			end
-		end
-		if not modDB:Flag(nil, "NoIntelligenceAttributeBonuses") then
-			if not modDB:Flag(nil, "NoIntBonusToMana") then
-				modDB:NewMod("Mana", "BASE", output.Int * 2 * inherentAttributeMultiplier, "Intelligence")
+			if not modDB:Flag(nil, "NoIntelligenceAttributeBonuses") then
+				if not modDB:Flag(nil, "NoIntBonusToMana") then
+					modDB:NewMod("Mana", "BASE", output.Int * 2 * inherentAttributeMultiplier, "Intelligence")
+				end
 			end
 		end
 	end
@@ -1426,7 +1433,7 @@ end
 -- 8. Calculates defence and offence stats (calcs.defence, calcs.offence)
 ---@param env Env
 ---@param skipEHP? boolean
-function calcs.perform(env, skipEHP)
+function calcs.perform(env, skipEHP, skipOffence)
 	---@type ModDB
 	local modDB = env.modDB
 	---@type ModDB
@@ -3812,7 +3819,7 @@ function calcs.perform(env, skipEHP)
 	if not skipEHP then
 		calcs.buildDefenceEstimations(env, env.player)
 	end
-
+	if skipOffence then return end -- The caller reads only stats of the player that are final here
 	calcs.triggers(env, env.player)
 	calcs.offence(env, env.player, env.player.mainSkill)
 
@@ -4019,3 +4026,5 @@ function calcs.perform(env, skipEHP)
 	-- Cache skill data
 	cacheData(cacheSkillUUID(env.player.mainSkill, env), env)
 end
+-- For NativePerform.lua
+calcs.performPrivate = { legacies = legacies, getDecaySkillData = getDecaySkillData }

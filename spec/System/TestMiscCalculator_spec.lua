@@ -203,4 +203,35 @@ Implicits: 0
 			assert.True(output.EnergyShield > 0)
 		end)
 	end)
+
+	it("applies a Time-Lost jewel the first time a candidate reaches its socket", function()
+		local function socketJewel(socketId)
+			local item = new("Item"):Item([[Rarity: RARE
+Test Jewel
+Time-Lost Sapphire
+Radius: Medium
+Implicits: 0
+Small Passive Skills in Radius also grant +10 to maximum Life]])
+			build.itemsTab:AddItem(item, true)
+			build.spec.jewels[socketId] = item.id
+			build.itemsTab.sockets[socketId]:SetSelItemId(item.id)
+		end
+		local function override(socketId, passiveId)
+			return { addNodes = { [build.spec.nodes[socketId]] = true, [build.spec.nodes[passiveId]] = true } }
+		end
+		local first, second = override(60735, 5564), override(31683, 144)
+		local withoutJewel = build.calcsTab:GetMiscCalculator()(second).Life
+		socketJewel(60735)
+		socketJewel(31683)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local calcFunc = build.calcsTab:GetMiscCalculator()
+
+		wipeGlobalCache()
+		local expected = calcFunc(second).Life
+		assert.True(expected > withoutJewel)
+		wipeGlobalCache()
+		calcFunc(first)
+		assert.are.equals(expected, calcFunc(second).Life)
+	end)
 end)
