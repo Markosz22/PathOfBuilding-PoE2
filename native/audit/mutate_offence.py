@@ -450,6 +450,8 @@ MUTATIONS = [
     (R, "self.set(field::TRIGGER_OVERLAPS, overlaps)?;", "if !M { self.set(field::TRIGGER_OVERLAPS, overlaps)?; }"),
     (R, "self.calc.num(out, field::HIT_CHANCE)? / 100.0 * self.hit_speed()?", "self.calc.num(out, field::HIT_CHANCE)? / 100.0 * if M { self.out(field::SPEED)? } else { self.hit_speed()? }"),
     (R, "[if unique { 2 }", "[if unique { if M { 1 } else { 2 } }"),
+    (R, "&[name::CONDITION_RARE_OR_UNIQUE]", "&[if M { name::CONDITION_UNIQUE } else { name::CONDITION_RARE_OR_UNIQUE }]"),
+    (R, "else { usize::from(rare) }]", "else if M { 1 } else { usize::from(rare) }]"),
     (R, "if fixed.truthy() { fixed.num() }", "if fixed.truthy() && !M { fixed.num() }"),
     (R, "cull(self, name::CRITICAL_CULL_PERCENT, name::CRIT_CAN_CULL)?", "cull(self, name::CRITICAL_CULL_PERCENT, if M { name::CAN_CULL } else { name::CRIT_CAN_CULL })?"),
     (R, "if critical > 0.0 {", "if critical > 0.0 && !M {"),
