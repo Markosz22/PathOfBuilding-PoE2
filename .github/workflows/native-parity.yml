@@ -21,7 +21,7 @@ jobs:
       matrix:
         # Every check of native/audit/gate.py once, about the same work on each machine
         checks:
-          - static start buffs trigger calc_names calc_math calc_data
+          - static start buffs trigger calc_names calc_math calc_data bench
           - ranking
           - totals
           - dps
@@ -33,7 +33,6 @@ jobs:
           - defence recovery
           - reload
           - store
-          - bench
           - isolated
           - deviations
     steps:

@@ -124,6 +124,18 @@ end
 build.buildFlag = true
 runCallback("OnFrame")
 assert(not __mainObject__.promptMsg, __mainObject__.promptMsg)
+-- At the level of the rankings
+collect("settledMAIN", tab.mainOutput)
+collect("settledCALCS", tab.calcsOutput)
 for _, stat in ipairs(stats) do rank(stat, stat) end
+-- The workers keep outputs. Ranked again, the first stat has to give the same.
+if native then
+	rank(stats[1], "again")
+else
+	for i = 1, #lines do
+		local rest = lines[i]:match("^" .. stats[1] .. "(%..*)")
+		if rest then lines[#lines+1] = "again" .. rest end
+	end
+end
 table.sort(lines)
 return table.concat(lines, "\n")

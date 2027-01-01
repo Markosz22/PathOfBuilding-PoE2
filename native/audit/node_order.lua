@@ -1,8 +1,8 @@
 -- Calculate multi-node passive candidates once in this process. compare.py runs it
 -- in fresh processes, because the order of node-keyed tables changes per launch.
--- Argument: fixture path, then optionally "|" and comma-separated target node IDs.
+-- Argument: fixture path, "|" and comma-separated target node IDs.
 local input = ...
-local fixture, targets = input:match("^([^|]+)|?(.*)$")
+local fixture, targets = input:match("^([^|]+)|(.+)$")
 package.path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;" .. package.path
 package.cpath = "../runtime/?.dll;" .. package.cpath
 local ffi = require("ffi")
@@ -51,19 +51,8 @@ local function collect(lines, prefix, output)
 	end
 end
 
-local wanted
-if targets ~= "" then
-	wanted = {}
-	for id in targets:gmatch("%d+") do wanted[#wanted+1] = assert(build.spec.nodes[tonumber(id)], id) end
-else
-	wanted = {}
-	for _, node in pairs(build.spec.nodes) do
-		if not node.alloc and node.path and #node.path > 1 and build.treeTab:IsPowerReportNode(node) then
-			wanted[#wanted+1] = node
-		end
-	end
-	table.sort(wanted, function(a, b) return a.id < b.id end)
-end
+local wanted = {}
+for id in targets:gmatch("%d+") do wanted[#wanted+1] = assert(build.spec.nodes[tonumber(id)], id) end
 local calcFunc = build.calcsTab:GetMiscCalculator()
 local result = {}
 for _, node in ipairs(wanted) do

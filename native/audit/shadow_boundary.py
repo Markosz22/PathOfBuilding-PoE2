@@ -11,7 +11,8 @@ in a scope file, on a stale static raw read list (raw_reads.py --check), or on a
 hook that serves other candidates or results than the hooked one. With --expect-mismatch, exit 1
 if no run has a mismatch. --validate is the gate's entry point: every fixture
 in both modes. It exits 1 if VALIDATE and the fixture folders differ, or if a
-fixture serves no candidate unless NONE_SERVED explains why."""
+fixture serves no candidate unless NONE_SERVED explains why. The same goes for the
+candidates that the overlay takes, and NONE_OVERLAID."""
 import argparse
 import os
 import re
@@ -444,9 +445,10 @@ def main():
                 base_off = [r for r in recompute["off"].split(",") if ":base " in r]
                 if base_off:
                     print("recomputed step off, base result differs from Lua:", ",".join(base_off))
+                # Of the overlay, without the nodes that only the boundary adds
+                offered, compared = (sum(map(int, counts)) for counts in zip(*re.findall(r"(?m)^set\t(?!step\t)\w+\t(\d+)\t(\d+)", out)))
                 failed = (int(lines["total"][3]) or int(lines["btotal"][4]) or lines["brust"][1] != "same"
-                          or int(lines["total"][1]) == 0
-                          or args.validate and (int(lines["total"][2]) == 0) != (name in NONE_OVERLAID)
+                          or args.validate and (not offered or (compared == 0) != (name in NONE_OVERLAID))
                           or int(snap["selfTests"]) < 6
                           # One per comparison of NativeBoundary's stateDiff
                           or int(snap["compareTests"]) != 18
