@@ -2403,6 +2403,8 @@ for _, rarity in ipairs({ "Normal", "RareOrUnique", "Unique" }) do
 	totals("culling of " .. rarity, function(c)
 		own(c, "CritCanCull", "CanCull")
 		values(c, { "CullPercent" })
+		-- The default enemy is a unique boss
+		for _, name in ipairs({ "Condition:RareOrUnique", "Condition:Unique" }) do c.set(c.actor.enemy.modDB.mods, name, nil) end
 		if rarity ~= "Normal" then enemy(c, "Condition:RareOrUnique", "FLAG", true, "Config") end
 		if rarity == "Unique" then enemy(c, "Condition:Unique", "FLAG", true, "Config") end
 		enemy(c, "LifeReservationPercent", "BASE", 17, "Config")
