@@ -1,0 +1,2 @@
+# Party.xml holds the text of party members, one modifier per line. The app never sees a CR there.
+audit/chain-builds/*.xml text eol=lf
