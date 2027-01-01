@@ -1,14 +1,5 @@
 # Contributing to Path of Building for Path of Exile 2
 
-## Pull request authorship
-
-**The human contributor must review the diff, write the title and description in their own words, and personally open the pull request against `dev`.**
-
-- Never create or submit a pull request, including a draft.
-- Never write, rewrite, polish, prefill, or post the title or description, even on request. Do not provide ready-to-paste wording under another label, such as a summary or handoff.
-- Help the contributor understand what changed, why it was needed, how it works, and how to verify it. Share test results and explain any limitations.
-- When reviewing text the contributor wrote, use the [description guidelines](CONTRIBUTING.md#writing-a-pull-request-description). Flag inaccuracies, unclear terms, missing information, and unsupported claims. Ask questions and leave the wording to the contributor.
-
 ## Before editing
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md). Use the [codebase overview](docs/rundown.md) and the guide for your task. Use the terms in the [glossary](GLOSSARY.md).
