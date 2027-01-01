@@ -12,7 +12,7 @@ for file in (...):gmatch("[^|]+") do
 end
 local init = assert(loadfile("native/src/worker.lua"))("profile")
 local calcs = require("Modules.CalcBase")
-local lib = ffi.load("../native/target/release/pob_power.dll")
+local lib = ffi.load("native/target/release/pob_power.dll")
 local wrapData, wrapStore = require("Modules.NativeData"), require("Modules.NativeStore")
 ffi.cdef[[
 int pob_calc_compare_cfg(PobStore *, const uint8_t *, size_t, size_t);

@@ -53,7 +53,7 @@ local init = assert(loadfile("native/src/worker.lua"))("profile")
 dofile(folder .. "link_order.lua")
 local calcs = require("Modules.CalcBase")
 -- shadow_ailment.py names the library with the planted faults.
-local lib = ffi.load(os.getenv("POB_AILMENT_DLL") or "../native/target/release/pob_power.dll")
+local lib = ffi.load(os.getenv("POB_AILMENT_DLL") or "native/target/release/pob_power.dll")
 local D = require("Modules.NativeData")(lib)
 ffi.cdef[[
 typedef struct PobAilmentShadow PobAilmentShadow;

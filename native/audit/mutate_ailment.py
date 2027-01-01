@@ -306,7 +306,7 @@ def main(of=AILMENTS):
     parser.add_argument("--jobs", type=int, default=slots.jobs(2))
     args = parser.parse_args()
     faults = build(of)
-    env = {"POB_AILMENT_DLL": f"../{(COPY / 'build/release/pob_power.dll').as_posix()}", "POB_AILMENT_FAULTS": str(len(faults))}
+    env = {"POB_AILMENT_DLL": (COPY / "build/release/pob_power.dll").as_posix(), "POB_AILMENT_FAULTS": str(len(faults))}
     shown, failures = {}, []
     with ThreadPoolExecutor(args.jobs) as pool:
         runs = [pool.submit(shadow_ailment.launch, of.section, shadow_ailment.fixture(name), states=of.section.named, candidates=1, env=env)

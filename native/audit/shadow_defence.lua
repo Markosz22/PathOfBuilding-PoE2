@@ -1922,7 +1922,7 @@ end
 
 local function start(shadow)
 	local calcs, B = require("Modules.CalcBase"), shadow.boundary
-	lib = ffi.load(os.getenv("POB_DEFENCE_DLL") or "../native/target/release/pob_power.dll")
+	lib = ffi.load(os.getenv("POB_DEFENCE_DLL") or "native/target/release/pob_power.dll")
 	wrapStore, D = require("Modules.NativeStore"), require("Modules.NativeData")(lib)
 	for name in pairs(texts) do loadReference(calcs, name) end
 	listBranches()

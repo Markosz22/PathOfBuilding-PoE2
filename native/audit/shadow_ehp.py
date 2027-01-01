@@ -18,7 +18,7 @@ import sys
 
 import slots
 
-LIBRARY = "../native/target/release/pob_power.dll"
+LIBRARY = "native/target/release/pob_power.dll"
 # Below the DLL's target directory, so nothing here can be mistaken for the real one
 FAULT_CRATE = Path("native/target/ehp-faults")
 FAULT_FIXTURE = "Recovery"
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn pob_ehp_shadow_late(name: *const u8, size: usize, windo
     # The warnings are about the faults.
     env = dict(os.environ, CARGO_TARGET_DIR=str((FAULT_CRATE / "build").resolve()), RUSTFLAGS="-Awarnings")
     slots.run(["cargo", "build", "--release", "--quiet", "--manifest-path", str(FAULT_CRATE / "crate/Cargo.toml")], env=env, check=True)
-    return f"../{(FAULT_CRATE / 'build/release/pob_power.dll').as_posix()}"
+    return (FAULT_CRATE / "build/release/pob_power.dll").as_posix()
 
 
 def child(arguments):

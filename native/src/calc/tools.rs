@@ -119,19 +119,29 @@ pub(crate) fn val(calc: &Calc, db: Db, name: Name, cfg: Option<CfgId>) -> Step<f
 mod tests {
     use super::*;
 
+    /// A base whose square the C runtime rounds differently than `x * x`. Which
+    /// bases do depends on the computer.
+    fn split() -> Option<f64> {
+        let mut bases = (2..1_000_000).map(|n| 1.0 / f64::from(n));
+        bases.find(|&x| c_pow(x, 2.0) != x * x)
+    }
+
     #[test]
     fn square_refuses_what_luajit_leaves_open() {
         assert_eq!(square(0.75), Ok(0.5625));
         assert_eq!(square(-0.0).map(f64::to_bits), Ok(0));
-        assert!(square(0.879_954_370_141_778_9).is_err());
+        if let Some(split) = split() {
+            assert!(square(split).is_err());
+        }
     }
 
     #[test]
     fn pow_refuses_what_was_not_compared() {
-        let split = 0.879_954_370_141_778_9;
         assert_eq!(pow(0.25, Exponent::Computed(0.5)), Ok(0.5));
         assert_eq!(pow(0.5, Exponent::Computed(2.0)), Ok(0.25));
-        assert!(pow(split, Exponent::Computed(2.0)).is_err());
+        if let Some(split) = split() {
+            assert!(pow(split, Exponent::Computed(2.0)).is_err());
+        }
         assert!(pow(4.0, Exponent::Fixed(2.5)).is_ok());
         for y in [0.5, 2.0, 3.0, f64::NAN] {
             assert!(pow(4.0, Exponent::Fixed(y)).is_err(), "{y}");

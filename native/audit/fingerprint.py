@@ -16,9 +16,12 @@ POOL_FALLBACKS = {"ArmourRecoup": ("tag", "LifeConvertToArmour", "PerStat"),
 
 def build_env():
     """The environment without settings that would change a build, such as RUSTFLAGS, CARGO_BUILD_*,
-    CARGO_PROFILE_*, RUSTC_WRAPPER or RUSTUP_TOOLCHAIN."""
-    return {k: v for k, v in os.environ.items()
-            if k in KEEP or not k.upper().startswith(("CARGO", "RUST"))}
+    CARGO_PROFILE_*, RUSTC_WRAPPER or RUSTUP_TOOLCHAIN. Relative entries of PATH go too: through them Windows
+    can find a DLL by a wrong path that no other computer finds."""
+    env = {k: v for k, v in os.environ.items()
+           if k in KEEP or not k.upper().startswith(("CARGO", "RUST"))}
+    env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if Path(p).is_absolute())
+    return env
 
 
 def actor_fixtures():

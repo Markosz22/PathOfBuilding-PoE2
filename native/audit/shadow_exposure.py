@@ -193,7 +193,7 @@ def build_faults():
     # The warnings are about the faults.
     env = dict(os.environ, CARGO_TARGET_DIR=str((FAULT_CRATE / "build").resolve()), RUSTFLAGS="-Awarnings")
     slots.run(["cargo", "build", "--release", "--quiet", "--manifest-path", str(FAULT_CRATE / "crate/Cargo.toml")], env=env, check=True)
-    return f"../{(FAULT_CRATE / 'build/release/pob_power.dll').as_posix()}", names
+    return (FAULT_CRATE / "build/release/pob_power.dll").as_posix(), names
 
 
 def child(arguments):

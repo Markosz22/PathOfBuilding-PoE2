@@ -66,7 +66,7 @@ local init = assert(loadfile("native/src/worker.lua"))("profile")
 dofile(debug.getinfo(1, "S").source:match("^@(.*[\\/])") .. "link_order.lua")
 local calcs = require("Modules.CalcBase")
 -- mutate_offence.py names the library with the planted mutations.
-local lib = ffi.load(os.getenv("POB_OFFENCE_DLL") or "../native/target/release/pob_power.dll")
+local lib = ffi.load(os.getenv("POB_OFFENCE_DLL") or "native/target/release/pob_power.dll")
 local D = require("Modules.NativeData")(lib)
 ffi.cdef[[
 typedef struct PobOffenceShadow PobOffenceShadow;
