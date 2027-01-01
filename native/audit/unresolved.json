@@ -1,0 +1,440 @@
+[
+ {
+  "file": "src/Modules/CalcDefence.lua",
+  "function": "calcs.doActorLifeManaSpirit",
+  "expression": "res",
+  "names": [
+   "Life",
+   "Mana",
+   "Spirit"
+  ],
+  "origin": "The loop over { \"Life\", \"Mana\", \"Spirit\" } in the same function",
+  "digests": {
+   "function calcs.doActorLifeManaSpirit": "2d7d6269cfe260b8a4bbe9cb658878688a6b5f834363518d1c1bb9886d0fce9d"
+  }
+ },
+ {
+  "file": "src/Modules/CalcDefence.lua",
+  "function": "calcs.defence",
+  "expression": "unpack(source.modsTotal)",
+  "names": [
+   "ArmourTotal",
+   "EnergyShieldTotal",
+   "EvasionTotal",
+   "LifeTotal",
+   "ManaTotal",
+   "WardTotal"
+  ],
+  "origin": "resourceList, a literal table in the same section: every entry's modsTotal list",
+  "digests": {
+   "section D-b/main": "466b5059f5e6113bd22b71a09e3cd1ddf2ab9db69a1b89a505c198f65dad3f62"
+  }
+ },
+ {
+  "file": "src/Modules/CalcDefence.lua",
+  "function": "calcs.defence",
+  "expression": "unpack(source.mods)",
+  "names": [
+   "Armour",
+   "ArmourAndEvasion",
+   "Defences",
+   "EnergyShield",
+   "Evasion",
+   "Life",
+   "Mana",
+   "Ward"
+  ],
+  "origin": "resourceList, a literal table in the same section: every entry's mods list",
+  "digests": {
+   "section D-b/main": "466b5059f5e6113bd22b71a09e3cd1ddf2ab9db69a1b89a505c198f65dad3f62"
+  }
+ },
+ {
+  "file": "src/Modules/CalcDefence.lua",
+  "function": "calcs.defence",
+  "expression": "unpack(target.mods)",
+  "names": [
+   "Armour",
+   "ArmourAndEvasion",
+   "Defences",
+   "EnergyShield",
+   "Evasion",
+   "Life",
+   "Mana",
+   "Ward"
+  ],
+  "origin": "resourceList, a literal table in the same section: every entry's mods list",
+  "digests": {
+   "section D-b/main": "466b5059f5e6113bd22b71a09e3cd1ddf2ab9db69a1b89a505c198f65dad3f62"
+  }
+ },
+ {
+  "file": "src/Modules/CalcDefence.lua",
+  "function": "calcs.defence",
+  "expression": "unpack(res.mods)",
+  "names": [
+   "Armour",
+   "ArmourAndEvasion",
+   "Defences",
+   "EnergyShield",
+   "Evasion",
+   "Life",
+   "Mana",
+   "Ward"
+  ],
+  "origin": "resourceList, a literal table in the same section: every entry's mods list",
+  "digests": {
+   "section D-b/main": "466b5059f5e6113bd22b71a09e3cd1ddf2ab9db69a1b89a505c198f65dad3f62"
+  }
+ },
+ {
+  "file": "src/Modules/CalcDefence.lua",
+  "function": "calcs.defence",
+  "expression": "unpack(res.modsInc)",
+  "names": [
+   "EnergyShield"
+  ],
+  "origin": "resourceList in the same section: only Ward has modsInc, { \"EnergyShield\" } or false",
+  "digests": {
+   "section D-b/main": "466b5059f5e6113bd22b71a09e3cd1ddf2ab9db69a1b89a505c198f65dad3f62"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcDamage",
+  "expression": "unpack(modNames)",
+  "names": [
+   "ChaosDamage",
+   "ColdDamage",
+   "Damage",
+   "ElementalDamage",
+   "FireDamage",
+   "LightningDamage",
+   "PhysicalDamage"
+  ],
+  "origin": "damageStatsForTypes: \"Damage\" and {type}Damage for each type in dmgTypeFlags.order, both in the same section",
+  "digests": {
+   "section O-c/head": "d99f1bfa4d08c3341dfaaee4c65fdc57bc2afcf5588acd9a6f1b131172d9bf40"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcs.offence/getSkillNameFromFlag",
+  "expression": "flag",
+  "names": [
+   "AreaSeal",
+   "DamageSeal"
+  ],
+  "origin": "Its only calls, in the same section, pass these literals",
+  "digests": {
+   "section O-a/main": "3cc37345f10f4a97ebf5308b03ec460d90c8478d1aea2a4243b7b9dde5ef1fd6",
+   "calls getSkillNameFromFlag": "b1516cf56f3ac1d7686de1c0bd16bdd2ae9a82a6f0d671668749950677e80bd2"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcs.offence/lookupModData",
+  "expression": "flag",
+  "names": [
+   "SkillCritChanceIncreasedPerBlueSupport",
+   "SkillDamageIncreasedPerRedSupport",
+   "SkillSpeedIncreasedPerGreenSupport"
+  ],
+  "origin": "Its only calls, in the same section, pass these literals",
+  "digests": {
+   "section O-a/main": "3cc37345f10f4a97ebf5308b03ec460d90c8478d1aea2a4243b7b9dde5ef1fd6",
+   "calls lookupModData": "912dfb4d49ea4d177edfe5af7d492a1aa119fdceb2cca80656ecbb4145c69c72"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcs.offence",
+  "expression": "activeSkill.minion.minionData.limit",
+  "names": [
+   "ActiveLivingLightningLimit",
+   "ActiveRagingSpiritLimit",
+   "ActiveSkeletonLimit",
+   "ActiveSkitteringStoneLimit",
+   "ActiveSpectreLimit",
+   "ActiveUnearthBoneConstructLimit",
+   "ActiveZombieLimit",
+   "AzmerianSwarmLimit",
+   "BeetleLimit",
+   "HyenaLimit",
+   "WardboundLimit",
+   "WolfLimit"
+  ],
+  "origin": "minion.minionData is env.data.minions[minionType] (CalcActiveSkill). Its limit is a literal in src/Data/Minions.lua, or ActiveSpectreLimit, which src/Modules/Data.lua gives every spectre",
+  "digests": {
+   "section O-b/main": "6851c4121de3a37dcf43dbaf27e4adc75c80ad268bd90ca197fd81798edd9496",
+   "file src/Data/Minions.lua": "47d542100bf4d39ea9af3b7ddf2f657f2fee170f9ce9e6797d99e81d15c63bfd",
+   "file src/Modules/Data.lua": "5b85e5b81302b2cbd2befc57ad9573a636742a83bc53557ca2b3d273c1aabbd4",
+   "file src/Modules/CalcActiveSkill.lua": "530077ebc698484dd3a9f3038a087093d1f943622d2c5d8f10510f9b014f4139"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcs.offence",
+  "expression": "damageTypeMin",
+  "names": [
+   "ChaosMin",
+   "ColdMin",
+   "FireMin",
+   "LightningMin",
+   "PhysicalMin"
+  ],
+  "origin": "damageType..\"Min\" for each damageType in dmgTypeList (section O-c/head)",
+  "digests": {
+   "section O-e/main": "261e93febff8bacb7bbaae8945b0399da0e360989a204ece5d0378858f24c0f3",
+   "section O-c/head": "d99f1bfa4d08c3341dfaaee4c65fdc57bc2afcf5588acd9a6f1b131172d9bf40"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcs.offence",
+  "expression": "damageTypeMax",
+  "names": [
+   "ChaosMax",
+   "ColdMax",
+   "FireMax",
+   "LightningMax",
+   "PhysicalMax"
+  ],
+  "origin": "damageType..\"Max\" for each damageType in dmgTypeList (section O-c/head)",
+  "digests": {
+   "section O-e/main": "261e93febff8bacb7bbaae8945b0399da0e360989a204ece5d0378858f24c0f3",
+   "section O-c/head": "d99f1bfa4d08c3341dfaaee4c65fdc57bc2afcf5588acd9a6f1b131172d9bf40"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcs.offence/calcDamagingAilmentOutputs",
+  "expression": "skillData[ailment:lower() .. \"DurationIsSkillDuration\"] and \"Duration\" or nil",
+  "names": [
+   "Duration"
+  ],
+  "origin": "The literal alternative; the other is nil",
+  "digests": {
+   "section O-f/main": "ec3a99f628e4eb38682c5f1a07880eb91ef7a607ca16c16e8eac0c151895f7e7"
+  }
+ },
+ {
+  "file": "src/Modules/CalcOffence.lua",
+  "function": "calcs.offence/calcDamagingAilmentOutputs",
+  "expression": "elementalDamageTaken",
+  "names": [
+   "ElementalDamageTaken"
+  ],
+  "origin": "Assigned \"ElementalDamageTaken\" or nil on the line before",
+  "digests": {
+   "section O-f/main": "ec3a99f628e4eb38682c5f1a07880eb91ef7a607ca16c16e8eac0c151895f7e7"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "hasActiveSkillExposureSource",
+  "expression": "modName",
+  "names": [
+   "ColdExposureChance",
+   "FireExposureChance",
+   "LightningExposureChance"
+  ],
+  "origin": "Its only caller, hasExposureSource, passes element..\"ExposureChance\"; the calls of hasExposureSource pass \"Fire\", \"Cold\" and \"Lightning\"",
+  "digests": {
+   "function hasActiveSkillExposureSource": "b6b58df6a2125f3e60a5dfab7202ba46d1e66e3f7ddae9a6b3485ecc3374fadd",
+   "calls hasActiveSkillExposureSource": "b6dbe2e7ae74abbf783122a88b75cd405bfa571054c753c9d77304b95831fbcc",
+   "function hasExposureSource": "d2261163b384621ca64c6a47c8eb45347771382c5eb28740a7dabb6bb4cc8e87",
+   "calls hasExposureSource": "60b50796ba71c6912c100ae151d86978901cf55aa303c7eeb04c65032216d2ce"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "hasExposureSource",
+  "expression": "modName",
+  "names": [
+   "ColdExposureChance",
+   "FireExposureChance",
+   "LightningExposureChance"
+  ],
+  "origin": "element..\"ExposureChance\"; its calls pass \"Fire\", \"Cold\" and \"Lightning\"",
+  "digests": {
+   "function hasExposureSource": "d2261163b384621ca64c6a47c8eb45347771382c5eb28740a7dabb6bb4cc8e87",
+   "calls hasExposureSource": "60b50796ba71c6912c100ae151d86978901cf55aa303c7eeb04c65032216d2ce"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "calcBuffRadius",
+  "expression": "radiusKey",
+  "names": [
+   "PresenceRadius",
+   "SurroundedRadius"
+  ],
+  "origin": "key..\"Radius\"; its calls pass \"Presence\" and \"Surrounded\"",
+  "digests": {
+   "function calcBuffRadius": "4c17cfde4fc847e892c28646b5198c4ece156c606bc7713eb8e785111f8d2874",
+   "calls calcBuffRadius": "26f438abae1940962754e0f110350966c72d3b1e9f4662ced13a5b6f693f1b69"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "calcBuffRadius",
+  "expression": "areaKey",
+  "names": [
+   "PresenceArea",
+   "SurroundedArea"
+  ],
+  "origin": "key..\"Area\"; its calls pass \"Presence\" and \"Surrounded\"",
+  "digests": {
+   "function calcBuffRadius": "4c17cfde4fc847e892c28646b5198c4ece156c606bc7713eb8e785111f8d2874",
+   "calls calcBuffRadius": "26f438abae1940962754e0f110350966c72d3b1e9f4662ced13a5b6f693f1b69"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "calculateAttributes",
+  "expression": "stat",
+  "names": [
+   "Dex",
+   "Int",
+   "Str"
+  ],
+  "origin": "The loop over { \"Str\", \"Dex\", \"Int\" } in the same function",
+  "digests": {
+   "function calculateAttributes": "a44759328e14013555a32702b475171cbce60ce1bc00b3660dd13d080793506e"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "calcs.perform",
+  "expression": "activeSkill.minion.minionData.limit",
+  "names": [
+   "ActiveLivingLightningLimit",
+   "ActiveRagingSpiritLimit",
+   "ActiveSkeletonLimit",
+   "ActiveSkitteringStoneLimit",
+   "ActiveSpectreLimit",
+   "ActiveUnearthBoneConstructLimit",
+   "ActiveZombieLimit",
+   "AzmerianSwarmLimit",
+   "BeetleLimit",
+   "HyenaLimit",
+   "WardboundLimit",
+   "WolfLimit"
+  ],
+  "origin": "minion.minionData is env.data.minions[minionType] (CalcActiveSkill). Its limit is a literal in src/Data/Minions.lua, or ActiveSpectreLimit, which src/Modules/Data.lua gives every spectre",
+  "digests": {
+   "function calcs.perform": "087d767c71002db8eb2ad8b3554f093d26aeb49cbc7ab51dd6d79629d8380426",
+   "file src/Data/Minions.lua": "47d542100bf4d39ea9af3b7ddf2f657f2fee170f9ce9e6797d99e81d15c63bfd",
+   "file src/Modules/Data.lua": "5b85e5b81302b2cbd2befc57ad9573a636742a83bc53557ca2b3d273c1aabbd4",
+   "file src/Modules/CalcActiveSkill.lua": "530077ebc698484dd3a9f3038a087093d1f943622d2c5d8f10510f9b014f4139"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "calcs.perform",
+  "expression": "nil",
+  "names": [],
+  "origin": "calcLib.val(modDB, nil, \"Spirit\") passes nil as the name, so the call reads no name",
+  "digests": {
+   "function calcs.perform": "087d767c71002db8eb2ad8b3554f093d26aeb49cbc7ab51dd6d79629d8380426"
+  }
+ },
+ {
+  "file": "src/Modules/CalcPerform.lua",
+  "function": "calcs.perform",
+  "expression": "name",
+  "names": [
+   "LegacyOfAmethyst",
+   "LegacyOfBasalt",
+   "LegacyOfBismuth",
+   "LegacyOfDiamond",
+   "LegacyOfGold",
+   "LegacyOfGranite",
+   "LegacyOfJade",
+   "LegacyOfQuicksilver",
+   "LegacyOfRuby",
+   "LegacyOfSapphire",
+   "LegacyOfSilver",
+   "LegacyOfStibnite",
+   "LegacyOfSulphur",
+   "LegacyOfTopaz"
+  ],
+  "origin": "The keys of the legacies table in the same file",
+  "digests": {
+   "function calcs.perform": "087d767c71002db8eb2ad8b3554f093d26aeb49cbc7ab51dd6d79629d8380426",
+   "block local legacies = {": "42901e8259cf3981d7a23f5e3436abb457a2918ff41995f7714f43b3a32cfac2"
+  }
+ },
+ {
+  "file": "src/Modules/CalcSetup.lua",
+  "function": "defaultRadiusJewelFunc",
+  "expression": "stat",
+  "names": [
+   "Dex",
+   "Int",
+   "Str"
+  ],
+  "origin": "The loop over { \"Str\", \"Dex\", \"Int\" } in the same function",
+  "digests": {
+   "function defaultRadiusJewelFunc": "213f80bdaf8adbb0efe50ff678d0335088c42f7cb668149124c07a0c5e8b5b45"
+  }
+ },
+ {
+  "file": "src/Modules/CalcSetup.lua",
+  "function": "calcs.initEnv",
+  "expression": "grenadeWeaponFlag",
+  "names": [
+   "GrenadesUseMainHandMartialWeapon"
+  ],
+  "origin": "Assigned this literal in the same function",
+  "digests": {
+   "function calcs.initEnv": "82bd9b5101f33bc389c79210bfb632461c957a172bb5ab90069c499d82d8db4e"
+  }
+ },
+ {
+  "file": "src/Modules/ModParser.lua",
+  "function": "getPerStat/<callback>",
+  "expression": "stat",
+  "names": [
+   "Dex",
+   "Int",
+   "Str"
+  ],
+  "origin": "Every call of getPerStat passes \"Str\", \"Dex\" or \"Int\" as stat",
+  "digests": {
+   "function getPerStat/<callback>": "0829725a980694b83b774b2edcaee8437195c934abfa6afeb2b5d0f1b1c5133b",
+   "calls getPerStat": "e8f4e314d53ddcac4f34f277679809b7e079d1c8d9d1ab8e3bcbcfd4bfe85b35"
+  }
+ },
+ {
+  "file": "src/Modules/ModParser.lua",
+  "function": "getThreshold/<callback>",
+  "expression": "att",
+  "names": [
+   "Dex",
+   "Int",
+   "Str"
+  ],
+  "origin": "Every call of getThreshold passes \"Str\", \"Dex\" or \"Int\", or a table of them, as attrib",
+  "digests": {
+   "function getThreshold/<callback>": "9e666b35d09cddfe4a399416fc23eea81ae4e104cbca716a1a6aed77037459cd",
+   "calls getThreshold": "327be07d65eb2db092e2f863aa2024bcb8bf05fba274eb1f16c796ef04cc38ff"
+  }
+ },
+ {
+  "file": "src/Modules/ModParser.lua",
+  "function": "getThreshold/<callback>",
+  "expression": "attrib",
+  "names": [
+   "Dex",
+   "Int",
+   "Str"
+  ],
+  "origin": "Every call of getThreshold passes \"Str\", \"Dex\" or \"Int\", or a table of them, as attrib",
+  "digests": {
+   "function getThreshold/<callback>": "9e666b35d09cddfe4a399416fc23eea81ae4e104cbca716a1a6aed77037459cd",
+   "calls getThreshold": "327be07d65eb2db092e2f863aa2024bcb8bf05fba274eb1f16c796ef04cc38ff"
+  }
+ }
+]
