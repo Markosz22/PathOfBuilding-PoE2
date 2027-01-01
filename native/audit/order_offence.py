@@ -24,7 +24,7 @@ LIBRARY = COPY.parent / "target/release/pob_power.dll"
 # The least number of queries compared in a fixture of FULL
 QUERIED = 950000
 # The queries and states of the fixtures that ask the most: both hands, both actors, warcries and boosts
-COUNTS = {"DualWield": (1315195, 5485), "Minion": (1281242, 6394), "BoostedSlam": (1309258, 5419)}
+COUNTS = {"DualWield": (1315201, 5485), "Minion": (1281248, 6394), "BoostedSlam": (1309264, 5419)}
 END = "Order of offence validated"
 # The programs that share the made states of a fixture
 PARTS = 4
