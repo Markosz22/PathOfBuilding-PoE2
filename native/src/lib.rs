@@ -8,7 +8,7 @@ mod lua;
 mod modifiers;
 mod offence;
 mod resistances;
-pub mod resources;
+mod resources;
 mod routes;
 mod search;
 mod slots;

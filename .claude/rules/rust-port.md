@@ -23,6 +23,6 @@ These add to AGENTS.md. [native/README.md](../../native/README.md) explains the 
 ## Code
 
 - Rust follows the Lua statement by statement and refuses what it cannot calculate exactly.
-- Generated files such as `names.json`, `NativeRawReads.lua` and everything in `src/Data` come from their scripts, never from an editor.
+- Generated files such as `NativeRawReads.lua` and everything in `src/Data` come from their scripts, never from an editor.
 - Keep changes to official Lua files small. They are what conflicts with the next official version.
 - Before optimising, measure on `LargeTree` what a click costs, and give both numbers in the pull request.

@@ -423,6 +423,15 @@ local function checkActorAttributes()
 	db:NewMod("DexAccBonusOverride", "OVERRIDE", 3.75)
 	check("tie", db)
 	check("dexterity", stats(15, 41, 28))
+	-- Every order of the three, also with equal ones
+	for i = 0, 26 do
+		check("order "..i, stats(i % 3 + 1, math.floor(i / 3) % 3 + 1, math.floor(i / 9) + 1))
+	end
+	-- High enough to show a percentage that is off by one
+	db = stats(1000, 1000, 1000)
+	db:NewMod("Str", "INC", 50)
+	db:NewMod("Dex", "MORE", 50)
+	check("high", db)
 	for _, name in ipairs({ "NoAttributeBonuses", "NoStrengthAttributeBonuses", "NoStrBonusToLife",
 		"NoDexterityAttributeBonuses", "NoDexBonusToAccuracy", "NoIntelligenceAttributeBonuses", "NoIntBonusToMana" }) do
 		db = stats(32, 17, 93)

@@ -17,14 +17,14 @@ def build(name):
 
 # Arguments of native/bench.py and its variables
 CASES = {
-    "fireball": ([], {}),
     "minion": ([], {"POB_BENCH_SKILL": "Skeletal Sniper"}),
     "routes": (["--routes"], {}),
     "slots": (["--slots"], {}),
     "hits": (["--hit-sweep", "1000000"], {}),
     "search": (["--search", "CombinedDPS", "5", "--verify-search"], {}),
-    **{name: ([build(name)], {}) for name in ("Leech", "Conversion", "MixedPools", "LargeTree", "Equipped")},
     "large-search": ([build("LargeTree"), "--search", "CombinedDPS", "2", "--verify-search"], {}),
+    # Only whether the app calls Rust. compare.py has the outputs and rankings of these builds.
+    **{name: ([build(name)], {"POB_BENCH_DISPATCH": "1"}) for name in ("Leech", "Conversion", "MixedPools", "Equipped")},
 }
 # 20,000 random states and four builds. Other builds in bench_store.lua reach the same code. Run them after changing the store.
 SEEDS, STORE_BUILDS = range(1, 20001, 5000), ("Hazards", "Minion", "Triggers", "Equipped")

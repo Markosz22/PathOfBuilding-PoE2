@@ -8,10 +8,8 @@ DLL = Path("native/target/release/pob_power.dll")
 # Locations only
 KEEP = ("CARGO_HOME", "RUSTUP_HOME")
 SCOPE = ("src", "native", "runtime", "spec", ".gitattributes", ".github/workflows", ".cargo")
-# Fixtures whose player pool pass the native adapter must refuse in every capture:
-# fallback reason, the modifier that causes it and its tag type.
-POOL_FALLBACKS = {"ArmourRecoup": ("tag", "LifeConvertToArmour", "PerStat"),
-                  "TotemReservation": ("tag", "ExtraSpirit", "SkillType")}
+# Fixtures whose player pool pass the native adapter must refuse: fallback reason and the modifier that causes it
+POOL_FALLBACKS = {"ArmourRecoup": ("tag", "LifeConvertToArmour"), "TotemReservation": ("tag", "ExtraSpirit")}
 
 
 def build_env():
@@ -22,11 +20,6 @@ def build_env():
            if k in KEEP or not k.upper().startswith(("CARGO", "RUST"))}
     env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if Path(p).is_absolute())
     return env
-
-
-def actor_fixtures():
-    """capture_actor.py writes one trace per bundled fixture."""
-    return sorted(path.stem for path in Path("native/audit/fixtures").glob("*.xml"))
 
 
 def dll_hash():

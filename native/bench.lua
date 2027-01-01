@@ -88,6 +88,7 @@ do
 		log(table.concat(line, " | "))
 	end
 end
+if os.getenv("POB_BENCH_DISPATCH") then return end
 local native = {}
 for name, original in pairs(require("Modules.NativePower").reference) do
 	native[name], tab.calcs[name] = tab.calcs[name], original

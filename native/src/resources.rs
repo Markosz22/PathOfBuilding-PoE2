@@ -76,8 +76,6 @@ const MORE: u32 = 2;
 const OVERRIDE: u32 = 3;
 const FLAG: u32 = 4;
 const LEVEL: u32 = 8;
-const STRENGTH_LIFE: u32 = 16;
-const INTELLIGENCE_MANA: u32 = 17;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -92,14 +90,8 @@ pub struct PoolMod {
 impl PoolMod {
     /// Kind codes 0..=4 represent BASE, INC, MORE, OVERRIDE, FLAG.
     /// Bit 3 denotes a Level multiplier with the supplied base offset.
-    /// There are zero-valued positions 16 (Life) and 17 (Mana) for
-    /// attribute bonuses. A disabled bonus contributes zero.
     pub fn new(value: f64, flags: i64, keywords: i64, offset: f64, kind: u32) -> Option<Self> {
-        if matches!(kind, STRENGTH_LIFE | INTELLIGENCE_MANA) {
-            if value != 0.0 || offset != 0.0 || flags != 0 || keywords != 0 {
-                return None;
-            }
-        } else if kind & !LEVEL > FLAG
+        if kind & !LEVEL > FLAG
             || (kind & LEVEL == 0 && offset != 0.0)
             || (kind & !LEVEL == FLAG && (kind != FLAG || (value != 0.0 && value != 1.0)))
         {
@@ -112,14 +104,6 @@ impl PoolMod {
             offset,
             kind,
         })
-    }
-
-    fn identical(&self, other: &Self) -> bool {
-        self.value.to_bits() == other.value.to_bits()
-            && self.flags == other.flags
-            && self.keywords == other.keywords
-            && self.offset.to_bits() == other.offset.to_bits()
-            && self.kind == other.kind
     }
 
     pub(crate) fn matches(&self, match_all: i64) -> bool {
@@ -135,10 +119,9 @@ impl PoolMod {
     }
 }
 
-/// In this order: two life thresholds, Chaos Inoculation, then six buckets
-/// each for Life, Mana, Spirit (main, Extra, Total, ES, Armour, Evasion).
-/// The last 15 buckets are attribute inputs from CalcPerform.
-pub type ActorBuckets = [Vec<PoolMod>; 36];
+// The modifiers of an actor are in 36 buckets, in this order: two life thresholds,
+// Chaos Inoculation, then six each for Life, Mana, Spirit (main, Extra, Total, ES,
+// Armour, Evasion). The last 15 are attribute inputs from CalcPerform.
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ActorResult {
@@ -149,111 +132,10 @@ pub struct ActorResult {
     pub devotion: f64,
     pub tribute: f64,
     pub bonuses: [Option<f64>; 3],
-    pub pools: PoolResult,
-}
-
-fn validate(rows: &ActorBuckets) {
-    for (i, bucket) in rows.iter().enumerate() {
-        for row in bucket {
-            assert!(
-                i < 21 || row.kind <= FLAG,
-                "attribute tags need a second pass"
-            );
-            assert!(row.kind != STRENGTH_LIFE || i == 3);
-            assert!(row.kind != INTELLIGENCE_MANA || i == 9);
-        }
-    }
-}
-
-/// The context and row order of one actor at one point in CalcPerform.
-pub struct CompiledActor {
-    base: ActorBuckets,
-    match_all: i64,
-    level: f64,
-    low_default: f64,
-    accuracy_per_dex: f64,
-}
-
-pub struct ActorCandidate<'a> {
-    owner: &'a CompiledActor,
-    replacements: Box<[(usize, Vec<PoolMod>)]>,
-}
-
-impl ActorCandidate<'_> {
-    pub fn changed_buckets(&self) -> usize {
-        self.replacements.len()
-    }
-}
-
-impl CompiledActor {
-    pub fn new(
-        base: ActorBuckets,
-        match_all: i64,
-        level: f64,
-        low_default: f64,
-        accuracy_per_dex: f64,
-    ) -> Self {
-        validate(&base);
-        Self {
-            accuracy_per_dex,
-            base,
-            match_all,
-            level,
-            low_default,
-        }
-    }
-
-    /// Consume complete, already resolved buckets. In particular a removal
-    /// can replace a nonempty bucket by an empty one, or reorder surviving rows.
-    pub fn compile(&self, rows: ActorBuckets) -> ActorCandidate<'_> {
-        validate(&rows);
-        let replacements = rows
-            .into_iter()
-            .enumerate()
-            .filter(|(index, bucket)| {
-                let base = &self.base[*index];
-                base.len() != bucket.len() || !base.iter().zip(bucket).all(|(a, b)| a.identical(b))
-            })
-            .collect();
-        ActorCandidate {
-            owner: self,
-            replacements,
-        }
-    }
-
-    /// Each worker owns its output slice and stack-local view. Never
-    /// apply an overlay to a different snapshot, even at the same level.
-    pub fn evaluate_many(&self, candidates: &[ActorCandidate<'_>], out: &mut [ActorResult]) {
-        assert_eq!(candidates.len(), out.len());
-        let mut view = self.base.each_ref().map(Vec::as_slice);
-        for (candidate, result) in candidates.iter().zip(out) {
-            assert!(std::ptr::eq(candidate.owner, self));
-            for (index, bucket) in &candidate.replacements {
-                view[*index] = bucket;
-            }
-            result.attributes(|i| view[i], self.match_all, self.accuracy_per_dex);
-            result.pools.calculate(
-                |i| view[i],
-                self.match_all,
-                self.level,
-                self.low_default,
-                result.bonuses,
-            );
-            for (index, _) in &candidate.replacements {
-                view[*index] = &self.base[*index];
-            }
-        }
-    }
 }
 
 // The ordered scan is shared by calcLib.val and doActorLifeManaSpirit.
-// Inherent bonuses enter at their original positions in the BASE sum.
-fn components(
-    rows: &[PoolMod],
-    match_all: i64,
-    level: f64,
-    bonuses: [Option<f64>; 3],
-) -> (f64, f64, f64, Option<f64>) {
+fn components(rows: &[PoolMod], match_all: i64, level: f64) -> (f64, f64, f64, Option<f64>) {
     let mut base = 0.0;
     let mut inc = 0.0;
     let mut more = 1.0;
@@ -267,8 +149,6 @@ fn components(
             INC => inc += row.amount(level),
             MORE => more *= 1.0 + row.amount(level) / 100.0,
             OVERRIDE if forced.is_none() => forced = Some(row.amount(level)),
-            STRENGTH_LIFE => base += bonuses[0].unwrap_or(0.0),
-            INTELLIGENCE_MANA => base += bonuses[2].unwrap_or(0.0),
             _ => {}
         }
     }
@@ -284,7 +164,7 @@ impl ActorResult {
     ) {
         // With no tags the second pass reads exactly the same rows.
         self.stats = [21, 22, 23].map(|i| {
-            let (base, inc, more, _) = components(bucket(i), match_all, 0.0, [None; 3]);
+            let (base, inc, more, _) = components(bucket(i), match_all, 0.0);
             // calcLib.val multiplies the two factors before applying the base.
             let value = (base * ((1.0 + inc / 100.0) * more) + 0.5).floor();
             if base != 0.0 && value > 0.0 {
@@ -424,7 +304,6 @@ impl PoolResult {
         match_all: i64,
         level: f64,
         low_default: f64,
-        bonuses: [Option<f64>; 3],
     ) {
         let sum_base = |mut sum: f64, bucket: &[PoolMod]| {
             for row in bucket {
@@ -446,7 +325,7 @@ impl PoolResult {
 
         for i in 0..3 {
             let k = 3 + 6 * i;
-            let (base, inc, more, forced) = components(bucket(k), match_all, level, bonuses);
+            let (base, inc, more, forced) = components(bucket(k), match_all, level);
             self.overrides[i] = u8::from(forced.is_some());
             // Chaos Inoculation keeps the Life that an override would replace.
             if let Some(value) = forced
@@ -499,7 +378,6 @@ pub unsafe extern "C" fn pob_actor_pools(
         match_all,
         level,
         low_default,
-        [None; 3],
     );
 }
 

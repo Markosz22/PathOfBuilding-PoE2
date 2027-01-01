@@ -72,13 +72,13 @@ def launch(root, fixture, native, script):
 
 
 def validate_snapshot(name, data):
-    sections = {b"MAIN", b"CALCS", b"CombinedDPS", b"combined", b"Life", b"FullDPS",
-                b"TotalEHP", b"PhysicalTakenHit"}
+    outputs = {b"MAIN", b"CALCS", b"settledMAIN", b"settledCALCS"}
+    sections = outputs | {b"CombinedDPS", b"combined", b"Life", b"FullDPS", b"TotalEHP", b"PhysicalTakenHit", b"again"}
     if name == "minion":
         sections.add(b"MinionLife")
     if name in ("Equipped", "TimeLost"):
         sections.add(b"initialLife")
-    rankings = sections - {b"MAIN", b"CALCS"}
+    rankings = sections - outputs
     seen = set()
     scores = set()
     for line in data.splitlines():
@@ -92,7 +92,7 @@ def validate_snapshot(name, data):
         if section in rankings and re.fullmatch(rb"[0-9a-f]{16}", value):
             if re.fullmatch(rb"\d+\.singleStat", field):
                 scores.add(section)
-        if field and section in (b"MAIN", b"CALCS"):
+        if field and section in outputs:
             sections.discard(section)
     for stat in rankings & scores:
         if all(stat + b".max." + key in seen for key in

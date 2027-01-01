@@ -1,4 +1,4 @@
-"""Shadow comparison of the boundary (boundary.rs). Run from the root after a release
+"""Shadow comparison of the overlay (snapshot.rs) and the boundary (boundary.rs). Run from the root after a release
 build. Synthetic fixtures only. Each fixture runs twice, with the native
 adapters and with every Lua calculation, under POB_SNAPSHOT_SHADOW=1 and
 POB_BOUNDARY_SHADOW=1. Exit 1 on any overlay or boundary mismatch, on a Rust and
@@ -11,7 +11,8 @@ in a scope file, on a stale static raw read list (raw_reads.py --check), or on a
 hook that serves other candidates or results than the hooked one. With --expect-mismatch, exit 1
 if no run has a mismatch. --validate is the gate's entry point: every fixture
 in both modes. It exits 1 if VALIDATE and the fixture folders differ, or if a
-fixture serves no candidate unless NONE_SERVED explains why."""
+fixture serves no candidate unless NONE_SERVED explains why. The same goes for the
+candidates that the overlay takes, and NONE_OVERLAID."""
 import argparse
 import os
 import re
@@ -207,6 +208,8 @@ SCEPTRE = {"CastOnCrit", "Conversion", "DotCull", "LifeReservation", "MindOverMa
 ENEMY_READS = {"EnemyMods": "ActionSpeed=2,BlindEffect=1,Condition:Hindered=1"}
 # Refused as a whole: minions, a nested environment and a radius jewel
 NONE_SERVED = {"Minion", "MinionDamage", "OtherWeaponSet", "TimeLost"}
+# The one of them whose radius jewel also refuses every candidate of the overlay
+NONE_OVERLAID = {"TimeLost"}
 # Candidates the hooked capture serves and the static one refuses at a raw
 # read the hook did not see. Any other count fails, so a growing loss shows.
 # Node 3188 raises PhysicalMin, which CS781 reads: alone, and in RageSlows also
@@ -233,7 +236,7 @@ def recompute_failure(name, mode, recompute):
     enemy += CHARGE_BASE_TESTS + MISC_BASE_TESTS
     if name not in POOL_FALLBACKS:
         return recompute["steps"] != "31" or int(recompute["baseTests"]) != ATTRIBUTE_BASE_TESTS + 1 + enemy
-    reason, modifier, _ = POOL_FALLBACKS[name]
+    reason, modifier = POOL_FALLBACKS[name]
     # Native mode: the adapter falls back before Rust sees the step. Lua mode:
     # Rust switches it off for the row at load.
     off = f"pools:declined native fallback {reason}" if mode == "native" else f"pools:row {modifier}"
@@ -442,7 +445,10 @@ def main():
                 base_off = [r for r in recompute["off"].split(",") if ":base " in r]
                 if base_off:
                     print("recomputed step off, base result differs from Lua:", ",".join(base_off))
+                # Of the overlay, without the nodes that only the boundary adds
+                offered, compared = (sum(map(int, counts)) for counts in zip(*re.findall(r"(?m)^set\t(?!step\t)\w+\t(\d+)\t(\d+)", out)))
                 failed = (int(lines["total"][3]) or int(lines["btotal"][4]) or lines["brust"][1] != "same"
+                          or args.validate and (not offered or (compared == 0) != (name in NONE_OVERLAID))
                           or int(snap["selfTests"]) < 6
                           # One per comparison of NativeBoundary's stateDiff
                           or int(snap["compareTests"]) != 18

@@ -24,7 +24,7 @@ from unittest import mock
 from compare import FIXTURES
 import deviations
 from drift import SECTIONS, check_sections, commit, git, report, require_reviews
-from fingerprint import DLL, POOL_FALLBACKS, actor_fixtures, build_env, changes, dll_hash, file_digests
+from fingerprint import DLL, POOL_FALLBACKS, build_env, changes, dll_hash, file_digests
 from fingerprint import inputs as input_files
 import mutate_ailment
 import mutate_buffs
@@ -33,9 +33,8 @@ import mutate_dot
 import mutate_offence
 import mutate_start
 import mutate_trigger
-import names as name_audit
 import order_offence as offence_order
-from ports import check_dispatch
+from ports import DISPATCH_CASES, check_dispatch
 from ranking import CHAIN_BUILDS, CHAIN_CONTROLS, CHAIN_COUNTS, CHAIN_OFFENCE_OFF, CHAINMOD_COUNTS, NO_FULL_DPS, pool_fallback_message, validate_jobs
 import reload as reloads
 import shadow_ailment as ailment
@@ -78,42 +77,6 @@ def matched(body, expected):
         if not re.fullmatch(pattern, line):
             raise SystemExit(f"Unexpected line: {line[:300]}")
     return lines
-
-
-def validate_actors(body):
-    # capture_actor.py prints each trace it writes, then the example checks and
-    # times every trace in order.
-    # A fixture in POOL_FALLBACKS prints its checked refusal instead and has no example line.
-    lines = body.splitlines()
-    names = actor_fixtures()
-    counts = r"\{'add': \d+, 'remove': \d+, 'path': \d+\}"
-    written = [re.escape(name) + r"\.tsv " + (re.escape("expected pool fallback " + " ".join(POOL_FALLBACKS[name]) + " ")
-               if name in POOL_FALLBACKS else "") + counts for name in names]
-    checked = [re.escape(name) + r"\.tsv cases=[1-9]\d* distinct_inputs=[1-9]\d* mods=\d+ "
-               r"changed_buckets=\d+ verified=[1-9]\d* .*" for name in names if name not in POOL_FALLBACKS]
-    found = [line for line in lines if re.search(r"\.tsv (?:\{|cases=|expected pool fallback )", line)]
-    if len(found) != len(written) + len(checked) or not all(
-            re.search(r"(?:^|[\\/])" + pattern + "$", line) for pattern, line in zip(written + checked, found)):
-        raise SystemExit("Incomplete or inconsistent actor capture")
-
-
-# A radius jewel in the base build refuses every candidate of this fixture.
-SHADOW_ALL_REFUSED = {"TimeLost"}
-
-
-def validate_shadow(body):
-    """The overlay must report every fixture, compare candidates and never mismatch."""
-    names = sorted(p.stem for d in ("fixtures", "shadow-fixtures") for p in Path("native/audit", d).glob("*.xml"))
-    found = {}
-    for name, total in re.findall(r"^== (\S+)\ntotal\t([\d\t]+)$", body, re.M):
-        if name in found:
-            raise SystemExit(f"Shadow overlay: duplicate {name}")
-        found[name] = [int(v) for v in total.split("\t")]
-    if sorted(found) != names:
-        raise SystemExit(f"Shadow overlay: expected fixtures {names}, got {sorted(found)}")
-    for name, (candidates, compared, mismatches, *_rest) in found.items():
-        if mismatches or candidates == 0 or (compared == 0) != (name in SHADOW_ALL_REFUSED):
-            raise SystemExit(f"Shadow overlay: {name} candidates {candidates} compared {compared} mismatches {mismatches}")
 
 
 def validate_boundary(body):
@@ -467,11 +430,6 @@ def validate_deviations(body):
     matched(body, [name + rf" {COUNT} exact fields with approved deviation, 24 identical launches [0-9a-f]{{64}}" for name in deviations.FIXTURES])
 
 
-def validate_names(body):
-    if not re.search(r"\nnames\.json covers every logged read and classifies none unsafely \(\d+ s\)\n$", body):
-        raise SystemExit("Incomplete or failed check of the names")
-
-
 def bench_cases(body, names):
     """The lines of each case of verify.py. All must be there, calculated against the pin and ended well."""
     start, *parts = re.split(r"(?m)^== (\S+)\n", body)
@@ -526,7 +484,7 @@ def validate_store(body):
         raise SystemExit("store: too few comparisons of random states")
 
 
-# What bench.lua compares once in every build, besides the rankings
+# What bench.lua compares before the rankings and searches
 COMPARED = (
     "Worker bases matched the pinned loop and packed ranges matched local Lua",
     "8 resistance scenarios matched Lua (5 native, 3 fallback)",
@@ -553,17 +511,15 @@ def validate_bench(body):
 
 def validate_case(case, lines):
     body = "\n".join(lines)
-    searches, builds = ("search", "large-search"), ("fireball", "minion", "Leech", "Conversion", "MixedPools", "LargeTree", "Equipped")
-    required = []
-    if case in builds or case in searches:
+    searches, required = ("search", "large-search"), []
+    if case == "minion" or case in searches:
         if not re.search(r"^[1-9]\d* Main and Calcs numeric outputs matched Lua$", body, re.M):
             raise SystemExit(f"{case}: missing numeric comparisons")
-        check_dispatch(case, body)
         required += COMPARED
-    if case in builds:
-        expected = ["CombinedDPS", "combined", "Life", "FullDPS", "TotalEHP", "PhysicalTakenHit", "CombinedDPS"]
-        if case == "minion":
-            expected.append("MinionLife")
+    if case in DISPATCH_CASES:
+        check_dispatch(case, body)
+    if case == "minion":
+        expected = ["CombinedDPS", "combined", "Life", "FullDPS", "TotalEHP", "PhysicalTakenHit", "CombinedDPS", "MinionLife"]
         ranking = (r"^(\w+) exact \| \d+ paths \| Lua \d+\.\d+s \| workers \d+\.\d+s "
                    r"\| (?:\d+\.\d+|inf)x \| longest resume \d+\.\d+ms$")
         if re.findall(ranking, body, re.M) != expected:
@@ -594,8 +550,8 @@ def validate_case(case, lines):
         if not re.fullmatch(r"1000000 hit simulations exact \| [1-9]\d* lanes \| Lua \d+\.\d+s "
                             r"\| Rust \d+\.\d+s \| verification run \d+\.\d+s", body):
             raise SystemExit("Incomplete hit simulation checks")
-    else:
-        raise ValueError(f"Unknown case {case}")
+    elif case not in DISPATCH_CASES or not all(line.startswith("Native dispatch ") for line in lines):
+        raise SystemExit(f"{case}: unknown case or other lines than those of the dispatch")
     if any(lines.count(marker) != 1 for marker in required):
         raise SystemExit(f"{case}: failed or incomplete comparison")
 
@@ -699,7 +655,6 @@ def check_official(point):
     if all(subprocess.run(["git", "merge-base", "--is-ancestor", pin, tip], stderr=subprocess.DEVNULL).returncode for tip in ("HEAD", "MERGE_HEAD")):
         raise SystemExit(f"The pinned official version {pin} is not part of this branch. Merge it, without squashing.")
     check_sections(pin)
-    name_audit.check(pin)
     previous = git("show", f"{point}:{PIN}").decode().strip() if git("ls-tree", point, "--", PIN) else pin
     if previous == pin:
         return
@@ -743,16 +698,13 @@ CHECKS = {
     "recovery": ("shadow_recovery", validate_recovery),
     "reload": ("reload", validate_reload),
     "deviations": ("compare deviations", validate_deviations),
-    "names": ("names --validate", validate_names),
-    "shadow": ("shadow_overlay", validate_shadow),
-    "actors": ("capture_actor", validate_actors),
     "calc_names": ("calc_names", validate_calc_names),
     "calc_math": ("calc_math", validate_calc_math),
     "calc_data": ("calc_data", validate_calc_data),
 }
 # The part of --quick that needs no calculation. GitHub runs it too.
 STATIC = "static"
-RANKING = ("ranking", "totals", "dps", "boundary", "shadow")
+RANKING = ("ranking", "totals", "dps", "boundary")
 CALC = ("calc_names", "calc_math", "calc_data", "defence", "ehp", "recovery")
 # The checks that --changed runs for a file: those of every line that fits. A file that fits no line needs every check, as
 # do the parts that all of them share.
@@ -791,13 +743,10 @@ AREAS = (
     (r"native/audit/shadow_ehp\.py", ("exposure",)),
     (r"native/audit/shadow_(boundary|overlay)\.(py|lua)", ("boundary",)),
     (r"native/audit/shadow_boundary\.py", ("offence", "order", "ranking", "totals", "dps")),
-    (r"native/audit/shadow_overlay\.(py|lua)", ("shadow",)),
     (r"native/audit/(order|mutate)_offence\.py", ("offence", "order")),
     (r"native/audit/ranking\.(py|lua)", ("ranking", "totals", "dps")),
     (r"native/audit/reload(_cases)?\.(py|lua)", ("reload",)),
-    (r"native/audit/capture_actor\.(py|lua)", ("actors",)),
     (r"native/audit/(compare|deviations|node_order|snapshot)\.(py|lua)", ("isolated", "deviations")),
-    (r"native/audit/names(_probe)?\.(py|lua)", ("names",)),
     (r"native/(audit/verify|bench\w*|search)\.(py|lua)", ("bench", "store")),
     # The quick check finds their places in the source
     (r"native/audit/mutate_(ailment|buffs|defence|dot|start|trigger)\.py", ()),
@@ -809,7 +758,7 @@ LIMIT = 2700
 LEAST_SLOTS = 4
 SIDE_BY_SIDE = 4
 # What the official version gave for the same inputs, for the next run on this computer, and the checks that use it
-KNOWN, KNOWN_BY = Path("native/target/official-results"), {"isolated", "deviations", "names"}
+KNOWN, KNOWN_BY = Path("native/target/official-results"), {"isolated", "deviations"}
 LOGS = Path("native/target/checks")
 RELEASE = ("--locked", "--release", "--target-dir", "native/target")
 
@@ -935,7 +884,7 @@ def affected(files):
 
 
 def build():
-    cargo("build", *RELEASE, "--lib", "--examples")
+    cargo("build", *RELEASE)
     # Cargo can reuse an old include_str! after a copy of the sources that keeps their times
     if b"--[[pob_power]]" + Path("native/src/worker.lua").read_bytes() + b"\0" not in DLL.read_bytes():
         raise SystemExit("The DLL holds an old worker.lua. Run cargo clean --manifest-path native/Cargo.toml --release -p pob_power")
