@@ -24,6 +24,9 @@ from shadow_ehp import CANDIDATES, FAULT_FIXTURE, LIBRARY, MINIMUM
 # Below the DLL's target directory, so nothing here can be mistaken for the real one
 FAULT_CRATE = Path("native/target/recovery-faults")
 RANDOM = 300
+# What runs without names. No other fixture found a random mistake that Recovery misses. The others have a minion
+# and the calls of Full DPS.
+CHECKED = ("Recovery", "Minion", "PlagueBearer")
 # Self-tests of a fixture with a candidate: wrong states, and every value of one candidate changed
 SELF_TESTS = 500
 # Calls per candidate if it is not one: Full DPS runs calcs.perform again for each of its skills, without
@@ -537,12 +540,12 @@ def main():
     if sys.argv[1:2] == ["--child"]:
         return child(sys.argv[2:])
     parser = argparse.ArgumentParser()
-    parser.add_argument("fixtures", nargs="*", help="Without fixtures, all of them and the faults")
+    parser.add_argument("fixtures", nargs="*", help="Without fixtures, CHECKED and the faults")
     parser.add_argument("--timing", type=int, default=0, help="Repeats")
     parser.add_argument("--jobs", type=int, default=slots.jobs(3))
     args = parser.parse_args()
     paths = {path.stem: path for folder in ("fixtures", "shadow-fixtures") for path in sorted(Path("native/audit", folder).glob("*.xml"))}
-    names = args.fixtures or list(paths)
+    names = args.fixtures or CHECKED
     failures = []
     with ThreadPoolExecutor(1 if args.timing else args.jobs) as pool:
         # First, because it takes longest

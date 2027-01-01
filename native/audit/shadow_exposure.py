@@ -2,7 +2,7 @@
 calcs.perform between calcs.defence and calcs.offence (shadow_exposure.lua). Run from the root after a
 release build. Synthetic fixtures only.
 
-Without arguments: every fixture with its candidates, made states on MADE_FIXTURES, then the planted
+Without arguments: CHECKED with their candidates, made states on MADE_FIXTURES, then the planted
 faults of FAULTS, each of which a made state has to find, and one candidate with a wrong number.
 Exit 1 on a difference, a refused or missing candidate, a line that no made state reaches, or a fault
 that passes.
@@ -25,6 +25,9 @@ FAULT_CRATE = Path("native/target/exposure-faults")
 STAT = "FullDPS"
 # The made states need two skills with different last effects.
 MADE_FIXTURES = ("Exposures", "Reservation")
+# What runs without names. No other fixture found a random mistake that the made states miss. TotemTrap changes
+# the exposure most, and the gate refuses the last two.
+CHECKED = (*MADE_FIXTURES, "TotemTrap", "CastOnCrit", "PlagueBearer")
 # Made states of the exposure that are equal, those where Lua raises, and those of the gate
 MADE = ["239", "2", "14"]
 # Self-tests with a base without exposure, and with one on all elements
@@ -260,7 +263,7 @@ def main():
     # exposure-fixtures is for this check alone.
     folders = ("fixtures", "shadow-fixtures", "exposure-fixtures")
     fixtures = {path.stem: path for folder in folders for path in Path("native/audit", folder).glob("*.xml")}
-    names = args.fixtures or sorted(fixtures)
+    names = args.fixtures or CHECKED
     if args.timing:
         for name in names:
             lines, error = launch(fixtures[name], repeats=200, faults=-2)

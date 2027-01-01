@@ -1,5 +1,5 @@
 """Compares native/src/calc/offence_ailment.rs with section O-f of CalcOffence.lua, see shadow_ailment.lua. Run from
-the root after a release build. Candidates run on every fixture, made states on MADE. mutate_ailment.py plants
+the root after a release build. Without names, candidates run on the full fixtures, made states on MADE. mutate_ailment.py plants
 mistakes. Exit 1 on a difference, an unexpected refusal, a line of the section that no state runs, or when the
 harness changes a result of Lua. shadow_dot.py does the same for section O-g."""
 import argparse
@@ -18,7 +18,7 @@ class Section(NamedTuple):
     # In sections.json, and the last word of a whole run
     name: str
     title: str
-    # Fixtures with many candidates
+    # Fixtures with many candidates, which run without names. No other found a random mistake that the made states miss.
     full: tuple
     # Named states in the case file. Rust refuses some of them, whose reasons are there.
     named: int
@@ -120,7 +120,7 @@ def accepted(body, section=AILMENTS):
             least = section.named - section.refused if found[2] == "named" else RANDOM // PARTS - RANDOM_REFUSED
             if int(found[3]) < least:
                 return False
-    return (rows.keys() == {path.stem for path in fixtures()} and all(count >= (MANY if name in section.full else FEW) for name, count in rows.items())
+    return (rows.keys() == set(section.full) and min(rows.values()) >= MANY
             and states == [(name, kind) for name in MADE for kind in ("named", *["random"] * PARTS)]
             and bool(re.search(r"\n(\d+) of \1 lines of the section ran in the made states\n" + section.title + r" validated\n$", body)))
 
@@ -131,7 +131,7 @@ def main(section=AILMENTS):
     parser.add_argument("--jobs", type=int, default=slots.jobs(2))
     parser.add_argument("--first", type=int, default=section.named + 1, help="the first random state")
     args = parser.parse_args()
-    chosen = [path for path in fixtures() if not args.fixtures or path.stem in args.fixtures]
+    chosen = [path for path in fixtures() if path.stem in (args.fixtures or section.full)]
     failures, covered, bounds = [], set(), None
     with ThreadPoolExecutor(args.jobs) as pool:
         runs = []

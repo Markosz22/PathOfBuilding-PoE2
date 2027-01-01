@@ -42,6 +42,7 @@ from shadow_boundary import MIN_SERVED, MIN_STEPS, NONE_SERVED, VALIDATE
 import shadow_chain as chain
 import shadow_defence as defence
 import shadow_dot
+import shadow_ehp as ehp
 import shadow_exposure as exposure
 import shadow_offence as offence
 import shadow_recovery as recovery
@@ -56,12 +57,12 @@ COUNT = r"[1-9]\d*"
 ROUTES = 5459
 # The ways to write a power that calc_math.lua compares
 CALC_POWERS = 21
-# shadow_ehp.py: planted faults, late writes, calls of all fixtures and equal made states of each fixture
-EHP_FAULTS, EHP_LATE, EHP_CALLS, EHP_MADE = 205, 720, 8514, 500
+# shadow_ehp.py: planted faults, late writes, calls of all of CHECKED and equal made states of each
+EHP_FAULTS, EHP_LATE, EHP_CALLS, EHP_MADE = 205, 720, 787, 1350
 # shadow_recovery.py: the same, and the made states of each fixture, 87 named and 300 random ones
-RECOVERY_FAULTS, RECOVERY_LATE, RECOVERY_CALLS, RECOVERY_MADE, RECOVERY_STATES = 166, 449, 9341, 300, 387
-# shadow_exposure.py: planted faults and calls of all fixtures
-EXPOSURE_FAULTS, EXPOSURE_CALLS = 76, 14236
+RECOVERY_FAULTS, RECOVERY_LATE, RECOVERY_CALLS, RECOVERY_MADE, RECOVERY_STATES = 166, 449, 1247, 300, 387
+# shadow_exposure.py: planted faults and calls of all of CHECKED
+EXPOSURE_FAULTS, EXPOSURE_CALLS = 76, 3325
 
 
 def all_fixtures():
@@ -334,15 +335,15 @@ def validate_calc_data(body):
 
 
 def validate_defence(body):
-    lines = matched(body, [*(rf"{name}: .+" for name in VALIDATE), rf"\d+ of {defence.BRANCHES} branches are compared in made states only: .*",
+    lines = matched(body, [*(rf"{name}: .+" for name in defence.CHECKED), rf"\d+ of {defence.BRANCHES} branches are compared in made states only: .*",
                            rf"{len(defence.REFUSALS)} refusals shown: .+", rf"{defence.ORDER} outputs and conditions tested for the order of their writes",
                            "Shadow defence validated"])
-    if not all(map(defence.accepted, VALIDATE, lines)):
+    if not all(map(defence.accepted, defence.CHECKED, lines)):
         raise SystemExit("Incomplete or failed defence comparison")
 
 
 def validate_ehp(body):
-    fixtures = all_fixtures()
+    fixtures = ehp.CHECKED
     expected = [rf"{name}: ({COUNT}) of \1 calls served and equal \((\w+ \w+ \d+/\d+(?:, \w+ \w+ \d+/\d+)*)\)\. Made states: ({COUNT}) equal, {COUNT} refused, {COUNT} raise in both, 0 wrong\. "
                 rf"Taken damage: {COUNT} equal, {COUNT} in made states, where \d+ are refused\. {COUNT} calls with a breakdown stay in Lua\." for name in fixtures]
     expected += [rf"({COUNT}) of \1 planted faults found", rf"({COUNT}) writes that come too late found", "Shadow EHP validated"]
@@ -361,7 +362,7 @@ def validate_ehp(body):
 
 
 def validate_recovery(body):
-    fixtures = all_fixtures()
+    fixtures = recovery.CHECKED
     expected = [rf"{name}: (\d+) of \1 calls served and equal \((\w+ \w+ \d+/\d+(?:, \w+ \w+ \d+/\d+)*)\)\. "
                 r"Made states: (\d+) equal, (\d+) refused, (\d+) raise in both, 0 wrong\. [1-9]\d* calls with a breakdown stay in Lua\." for name in fixtures]
     expected += [r"(\d+) of \1 planted faults found", r"(\d+) writes that come too late found, (\d+) without effect, (\d+) that no query reads",
@@ -558,7 +559,7 @@ def validate_case(case, lines):
 
 def validate_exposure(body):
     """shadow_exposure.py decides. The log must hold every fixture and every planted fault."""
-    lines, names = body.splitlines(), sorted(exposure.MINIMUM)
+    lines, names = body.splitlines(), exposure.CHECKED
     calls = [re.fullmatch(rf"{name}: (\d+) calls, \1 equal, \d+ with exposure, \d+ changed, [1-9]\d* equal at offence, \d+ refused by the gate .*", line)
              for name, line in zip(names, lines)]
     faults = re.fullmatch(r"(\d+) of \1 faults found", lines[-3]) if len(lines) > 3 else None

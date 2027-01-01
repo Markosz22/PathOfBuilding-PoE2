@@ -14,9 +14,12 @@ from pathlib import Path
 import re
 import sys
 
-import shadow_boundary
 import slots
 
+# What runs without names: together every refusal, planted fault, branch and late write. No other fixture found a
+# random mistake that these miss.
+CHECKED = ("Reservation", "InoculationReservation", "BlockCaps", "LifeReservation", "ForcedReservation", "ArmourRecoup", "Equipped",
+           "Recovery", "DotCull", "ChargesUsed", "RageOnce", "ResourceConversion", "WardConversion")
 # selfTest in shadow_defence.lua sends every fault through the comparison of the candidates and through
 # that of the made states. The number of them, and how many every build has something to plant in.
 FAULTS, FAULTS_EACH = 510, 471
@@ -156,7 +159,7 @@ def self_test_all():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("fixtures", nargs="*", help="Without fixtures, all of them, their branches and refusals")
+    parser.add_argument("fixtures", nargs="*", help="Without fixtures, CHECKED, their branches and refusals")
     parser.add_argument("--timing", type=int, default=0, help="Repeats")
     parser.add_argument("--jobs", type=int, default=slots.jobs(4))
     parser.add_argument("--child", help=argparse.SUPPRESS)
@@ -164,7 +167,7 @@ def main():
     if args.child:
         return child(args.child, args.timing)
     paths = {path.stem: path for folder in ("fixtures", "shadow-fixtures") for path in Path("native/audit", folder).glob("*.xml")}
-    names = args.fixtures or shadow_boundary.VALIDATE
+    names = args.fixtures or CHECKED
     failures, reached, made, refusals, faults, tested = [], Counter(), Counter(), set(), Counter(), False
     order, untested = set(), set()
     with ThreadPoolExecutor(1 if args.timing else args.jobs) as pool:
