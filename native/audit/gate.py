@@ -335,10 +335,10 @@ def validate_calc_data(body):
 
 
 def validate_defence(body):
-    lines = matched(body, [*(rf"{name}: .+" for name in defence.CHECKED), rf"\d+ of {defence.BRANCHES} branches are compared in made states only: .*",
+    lines = matched(body, [*(rf"{name}: .+" for name in VALIDATE), rf"\d+ of {defence.BRANCHES} branches are compared in made states only: .*",
                            rf"{len(defence.REFUSALS)} refusals shown: .+", rf"{defence.ORDER} outputs and conditions tested for the order of their writes",
                            "Shadow defence validated"])
-    if not all(map(defence.accepted, defence.CHECKED, lines)):
+    if not all(map(defence.accepted, VALIDATE, lines)):
         raise SystemExit("Incomplete or failed defence comparison")
 
 

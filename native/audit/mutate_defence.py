@@ -605,7 +605,8 @@ pub(crate) struct Calc<'a> {"""),
         Ok(self.over.set_condition(self.base, db.0, sym, value)?)"""),
     ("shadow.rs", "result.map_err(|refuse| match refuse {", "let result = result.and_then(|()| slice.calc.write_late(true)); Calc::forget_late(); result.map_err(|refuse| match refuse {"),
 ]
-FIXTURES = shadow_defence.CHECKED
+FIXTURES = ("Reservation", "InoculationReservation", "BlockCaps", "LifeReservation", "ForcedReservation", "ArmourRecoup", "Equipped", "Recovery",
+            "DotCull", "ChargesUsed", "RageOnce", "ResourceConversion", "WardConversion")
 
 
 def variants(entry):
