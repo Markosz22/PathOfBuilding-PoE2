@@ -12,7 +12,8 @@ import sys
 import slots
 
 ROOT = Path(__file__).resolve().parents[2]
-# Why Rust does not calculate offence for a base, without and with the estimations
+# Why Rust does not calculate offence for a base, without and with the estimations. Once it does, add the build to
+# CHECKED of the part checks. Until then only defence compares MinionDamage and OtherWeaponSet with Lua.
 OFF = {
     "Exposures": ("nested environment",) * 2,
     "ForcedReservation": ("chain: preDamageFunc of the skill",) * 2,

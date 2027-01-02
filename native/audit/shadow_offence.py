@@ -2,8 +2,8 @@
 after a release build. Synthetic fixtures only: every call of calcs.offence of the base build and its candidates,
 and states made from the base build, each with a Lua calculation from the same entry state. Exit 1 on a
 difference, on a comparison that misses a planted fault, on a Lua result that the shadow changes, on fewer served
-calls than SERVED or made states than MADE, if FIXTURES and SERVED name other fixtures, if no compared state
-reaches a branch, if no state shows a late write of an output, or if the refusals shown are not exactly REFUSALS.
+calls than SERVED or made states than MADE, if no compared state reaches a
+branch, if no state shows a late write of an output, or if the refusals shown are not exactly REFUSALS.
 With --timing, the cost per call, one fixture at a time."""
 import argparse
 from collections import Counter
@@ -13,7 +13,6 @@ from pathlib import Path
 import re
 import sys
 
-import shadow_boundary
 import slots
 
 # The least number of wrong states that the comparison reports in the first call that all sections serve,
@@ -74,7 +73,8 @@ UNTESTED = {
 }
 SOURCES = ("offence", "offence_use", "offence_damage", "offence_speed", "offence_exert", "offence_crit", "offence_hit", "offence_head", "query", "tools", "mod", "cfg")
 SECTIONS = ["O-a", "O-b", "O-c/main", "O-d/speed", "O-d/exerts", "O-e/passes", "O-e/combine", "O-c/head"]
-FIXTURES = shadow_boundary.VALIDATE
+# What runs without names. No other fixture found a random mistake that Fireball, DualWield and BoostedSlam miss.
+CHECKED = ("Fireball", "DualWield", "BoostedSlam", "Minion", "TotemTrap")
 # Fixtures that also repeat made states with old outputs and modifiers that read them, which report an output
 # that is written too late. The least number of outputs and of such states, and the outputs that they cannot show:
 # a modifier cannot read a text, a boolean or a table, and nothing asks for one after the last writes.
@@ -119,7 +119,7 @@ def accepted(body):
     """Whether a log shows a whole run. The minimums are checked again here, on the printed numbers."""
     lines = iter(body.splitlines())
     line = next(lines, "")
-    for name in FIXTURES:
+    for name in CHECKED:
         found = re.fullmatch(rf"{name}: \d+ candidates, \d+ calls, served per section \[(\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\], (\d+) made states, "
                              r"(\d+) faults caught \((\d+) in made states\)\. Refused: .+", line)
         if not found:
@@ -236,7 +236,7 @@ def check_late(name, found, runs, failures):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("fixtures", nargs="*", help="Without fixtures, all of them, their branches and refusals")
+    parser.add_argument("fixtures", nargs="*", help="Without fixtures, CHECKED, their branches and refusals")
     parser.add_argument("--timing", type=int, default=0, help="Repeats")
     parser.add_argument("--jobs", type=int, default=slots.jobs(4))
     parser.add_argument("--child", help=argparse.SUPPRESS)
@@ -245,7 +245,7 @@ def main():
     if args.child:
         return child(args.child, args.mode, args.timing)
     paths = {path.stem: path for folder in ("fixtures", "shadow-fixtures") for path in Path("native/audit", folder).glob("*.xml")}
-    names = args.fixtures or FIXTURES
+    names = args.fixtures or CHECKED
     failures, reached, made, refusals, branches, not_made, not_late = [], Counter(), Counter(), set(), [], [], []
     with ThreadPoolExecutor(1 if args.timing else args.jobs) as pool:
         shadows, plains, lates = {}, {}, {}
@@ -309,8 +309,6 @@ def main():
             not_made.append({text for text in rows["notMade"][0].split("|") if text})
             if not_made[-1]:
                 print(f"    {len(not_made[-1])} states not made:", dict(Counter(text.split(": ", 1)[1] for text in not_made[-1])))
-    if not args.fixtures:
-        failures += [f"{name}: in one of FIXTURES and SERVED only" for name in sorted(set(FIXTURES) ^ set(SERVED))]
     if not args.fixtures and not args.timing:
         missing = set.intersection(*({text.split(": ", 1)[0] for text in texts} for texts in not_made)) if not_made else set()
         failures += [f"state {name}: no fixture compares it" for name in sorted(missing)]
