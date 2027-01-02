@@ -722,9 +722,9 @@ AREAS = (
     (r"native/src/calc/defence\.rs", ("offence", "order", "start")),
     (r"native/src/calc/ehp/taken\.rs", ("dot",)),
     (r"src/Modules/NativePerform\.lua", ("start", "buffs", "chain", *RANKING)),
-    (r"src/Modules/NativeSkill\.lua", ("offence", "order", "chain", *RANKING)),
-    (r"src/(Modules/Native(Chain|Ranking)|Classes/CalcsTab)\.lua", ("chain", *RANKING)),
-    (r"src/Classes/(PassiveTreeView|PowerReportListControl|TreeTab)\.lua", RANKING),
+    (r"src/Modules/NativeSkill\.lua", ("offence", "order", "ailment", "dot", "chain", *RANKING)),
+    (r"src/Modules/Native(Chain|Ranking)\.lua", ("chain", *RANKING)),
+    (r"src/Classes/(PassiveTreeView|PowerReportListControl)\.lua", RANKING),
     # Windows and lists that change nothing in a build. The controls that are not here set its values.
     (r"src/Classes/(Build|BuildSet|ComparePowerReport|ConfigSet|ExtBuild|Folder|Item|ItemSet|Minion|MinionSearch|PassiveSpec"
      r"|SharedItem|SharedItemSet|Skill|SkillSet|Text|TimelessJewel|TradeStatWeightMultiplier|)ListControl\.lua", ()),
@@ -735,15 +735,15 @@ AREAS = (
     (r"src/Modules/(BreakdownGraph|BuildExportPoE2|BuildList|BuildListHelpers|BuildSiteTools|ConfigModBrowser"
      r"|NativeSearchPopup)\.lua", ()),
     (r"spec/System/\w+\.lua", ()),
-    (r"native/audit/shadow_(chain|exposure|trigger|buffs|start|dot|ailment|offence)(_cases)?\.(py|lua)", (r"\1",)),
+    (r"native/audit/shadow_(boundary|chain|exposure|trigger|buffs|start|defence|recovery|ehp|dot|ailment|offence)(_cases)?\.(py|lua)", (r"\1",)),
+    (r"native/audit/(calc_(names|math|data))\.(py|lua)", (r"\1",)),
+    # Scripts that another check reads too
     (r"native/audit/shadow_ailment(_cases)?\.(py|lua)", ("dot",)),
-    (r"native/audit/shadow_offence(_cases)?\.(py|lua)", ("order",)),
+    (r"native/audit/(shadow_offence(_cases)?|order_offence|mutate_offence)\.(py|lua)", ("order",)),
     (r"native/audit/shadow_offence\.lua", ("ailment", "dot")),
-    (r"native/audit/(calc_(names|math|data)|shadow_(defence|ehp|recovery|boundary|overlay))\.(py|lua)", CALC),
-    (r"native/audit/shadow_ehp\.py", ("exposure",)),
-    (r"native/audit/shadow_(boundary|overlay)\.(py|lua)", ("boundary",)),
-    (r"native/audit/shadow_boundary\.py", ("offence", "order", "ranking", "totals", "dps")),
-    (r"native/audit/(order|mutate)_offence\.py", ("offence", "order")),
+    (r"native/audit/shadow_ehp\.py", ("recovery", "exposure")),
+    (r"native/audit/shadow_overlay\.lua", ("boundary", "defence")),
+    (r"native/audit/shadow_boundary\.py", ("defence", "ranking", "totals", "dps")),
     (r"native/audit/ranking\.(py|lua)", ("ranking", "totals", "dps")),
     (r"native/audit/reload(_cases)?\.(py|lua)", ("reload",)),
     (r"native/audit/(compare|deviations|node_order|snapshot)\.(py|lua)", ("isolated", "deviations")),
@@ -860,16 +860,16 @@ def changed_files(point):
 
 def affected(files):
     """The checks of AREAS for these files, or every check if one of them fits no line. Those never run on GitHub."""
+    fits = {name: [(match, names) for match, names in ((re.fullmatch(files, name), names) for files, names in AREAS) if match] for name in files}
+    if other := next((name for name in files if not fits[name]), None):
+        if os.getenv("GITHUB_ACTIONS"):
+            print(f"::notice::Only the quick check runs here. {other} needs every check, and those only run on the computer of the author", flush=True)
+            return set()
+        print(f"{other}: every check", flush=True)
+        return {*CHECKS}
     checks = set()
     for name in files:
-        fits = [(match, names) for match, names in ((re.fullmatch(files, name), names) for files, names in AREAS) if match]
-        if not fits:
-            if os.getenv("GITHUB_ACTIONS"):
-                print(f"::notice::{name} needs every check. They only run on the computer of the author", flush=True)
-                return set()
-            print(f"{name}: every check", flush=True)
-            return {*CHECKS}
-        own = {match.expand(check) for match, names in fits for check in names}
+        own = {match.expand(check) for match, names in fits[name] for check in names}
         if own - CHECKS.keys():
             raise SystemExit(f"AREAS names unknown checks: {sorted(own)}")
         print(f"{name}: {', '.join(sorted(own)) or 'only the quick check'}", flush=True)

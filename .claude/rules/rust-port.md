@@ -7,7 +7,7 @@ These add to AGENTS.md. [native/README.md](../../native/README.md) explains the 
 - `dev` of this fork is the official version with the port on top. The main folder only holds `dev`. Nobody works there.
 - One task is one branch from `origin/dev`, one work folder in `.claude/worktrees/`, one session and one pull request. At most three are open. Finish those before starting another.
 - A pull request does one thing, best under 400 changed lines, and is done within two days. Split larger work into steps that each leave `dev` working.
-- Open a pull request as a draft. Mark it ready for review when it is finished, its checks have passed on your computer and someone who did not write the change has reviewed it. This starts its one run on GitHub. Merge when that passes. Squash work branches. Take in official changes often, in a pull request of their own, with a merge commit.
+- Open a pull request as a draft. Mark it ready for review when it is finished, its checks have passed on your computer and someone who did not write the change has reviewed it. This starts its one run on GitHub. Update the branch from `dev` first, because only a run on its last commit counts. After a later push, make it a draft and mark it ready again. Merge when the run passes. Squash work branches. Take in official changes often, in a pull request of their own, with a merge commit.
 - After the merge, remove the work folder and the branch.
 - Never push to the official project or open anything there. The remote `upstream` is for fetching only.
 - Plans, status, open questions and measurements belong in the fork's Issues. The repository holds no logs, reports or plans.
