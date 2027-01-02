@@ -1,10 +1,10 @@
 """Compare the port with the pinned official version. A check is one script and the function that judges its output.
 
   python -B native/audit/gate.py --quick      what fails for a small reason, in about 40 seconds
-  python -B native/audit/gate.py --changed    also the checks that the changes of this branch can affect
+  python -B native/audit/gate.py --changed    also the checks that the changes of this branch can affect, which can be all
   python -B native/audit/gate.py NAME ...     these checks, or all of them without a name
 
-GitHub runs all of them for every pull request, divided over machines (.github/workflows/native-parity.yml).
+GitHub runs --changed once for a pull request (.github/workflows/native-parity.yml), but never every check.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -51,7 +51,6 @@ import verify
 
 UPSTREAM = "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git"
 PIN = "native/upstream.sha"
-WORKFLOW = ".github/workflows/native-parity.yml"
 COUNT = r"[1-9]\d*"
 # Passives that a path can lead to in the current tree, for each weapon set
 ROUTES = 5459
@@ -307,9 +306,9 @@ def validate_ranking(part, body):
         raise SystemExit("Ranking: no multi-node path compared between the main state and the workers")
 
 
-def validate_reload(half, body):
-    """reload.py compares. The log must hold every build of its half, equal, each with partial and full reloads."""
-    jobs = reloads.jobs()[half::2]
+def validate_reload(body):
+    """reload.py compares. The log must hold every build, equal, each with partial and full reloads."""
+    jobs = reloads.jobs()
     expected = [re.escape(name) + rf" seed {seed}: partial {COUNT} full {COUNT} values {COUNT} equal" for name, seed in jobs]
     matched(body, expected + [r"loads: .+", rf"{len(jobs)}/{len(jobs)} equal, {COUNT} values"])
 
@@ -697,14 +696,13 @@ CHECKS = {
     "exposure": ("shadow_exposure", validate_exposure),
     "defence": ("shadow_defence", validate_defence),
     "recovery": ("shadow_recovery", validate_recovery),
-    "reload_a": ("reload --half 0", partial(validate_reload, 0)),
-    "reload_b": ("reload --half 1", partial(validate_reload, 1)),
+    "reload": ("reload", validate_reload),
     "deviations": ("compare deviations", validate_deviations),
     "calc_names": ("calc_names", validate_calc_names),
     "calc_math": ("calc_math", validate_calc_math),
     "calc_data": ("calc_data", validate_calc_data),
 }
-# The part of --quick that needs no calculation. GitHub runs it too.
+# The part of --quick that needs no calculation
 STATIC = "static"
 RANKING = ("ranking", "totals", "dps", "boundary")
 CALC = ("calc_names", "calc_math", "calc_data", "defence", "ehp", "recovery")
@@ -747,13 +745,11 @@ AREAS = (
     (r"native/audit/shadow_boundary\.py", ("offence", "order", "ranking", "totals", "dps")),
     (r"native/audit/(order|mutate)_offence\.py", ("offence", "order")),
     (r"native/audit/ranking\.(py|lua)", ("ranking", "totals", "dps")),
-    (r"native/audit/reload(_cases)?\.(py|lua)", ("reload_a", "reload_b")),
+    (r"native/audit/reload(_cases)?\.(py|lua)", ("reload",)),
     (r"native/audit/(compare|deviations|node_order|snapshot)\.(py|lua)", ("isolated", "deviations")),
     (r"native/(audit/verify|bench\w*|search)\.(py|lua)", ("bench", "store")),
     # The quick check finds their places in the source
     (r"native/audit/mutate_(ailment|buffs|defence|dot|start|trigger)\.py", ()),
-    # It also compares this list with the checks
-    (r"\.github/workflows/[\w-]+\.yml", ()),
 )
 # Seconds. Only for a hang: most of a script's time can be its wait for slots.
 LIMIT = 2700
@@ -788,13 +784,6 @@ def check_fixture_lists():
     wrong = [f"{name}: {', '.join(sorted(folders ^ set(listed)))}" for name, listed in lists.items() if folders ^ set(listed)]
     if wrong:
         raise SystemExit("Fixtures that are only in the folders or only in a list:\n" + "\n".join(wrong))
-
-
-def check_workflow():
-    """GitHub runs every check once."""
-    listed = " ".join(re.findall(r"(?m)^ {10}- ([a-z_ ]+)$", Path(WORKFLOW).read_text(encoding="utf-8"))).split()
-    if sorted(listed) != sorted([STATIC, *CHECKS]):
-        raise SystemExit(f"{WORKFLOW} does not run every check once: {sorted(set(listed) ^ {STATIC, *CHECKS}) or sorted(listed)}")
 
 
 # What plants the mistakes of a script in a copy of the source, before cargo builds it
@@ -853,7 +842,6 @@ def cargo(command, *args):
 
 def check_static(point):
     """Whatever needs no calculation of a build"""
-    check_workflow()
     check_fixture_lists()
     check_patterns()
     check_official(point)
@@ -871,13 +859,16 @@ def changed_files(point):
 
 
 def affected(files):
-    """The checks of AREAS for these files. A file that needs every check leaves them to GitHub."""
+    """The checks of AREAS for these files, or every check if one of them fits no line. Those never run on GitHub."""
     checks = set()
     for name in files:
         fits = [(match, names) for match, names in ((re.fullmatch(files, name), names) for files, names in AREAS) if match]
         if not fits:
-            print(f"{name}: needs every check. GitHub runs them all for the pull request", flush=True)
-            continue
+            if os.getenv("GITHUB_ACTIONS"):
+                print(f"::notice::{name} needs every check. They only run on the computer of the author", flush=True)
+                return set()
+            print(f"{name}: every check", flush=True)
+            return {*CHECKS}
         own = {match.expand(check) for match, names in fits for check in names}
         if own - CHECKS.keys():
             raise SystemExit(f"AREAS names unknown checks: {sorted(own)}")
@@ -900,8 +891,7 @@ def run_checks(names, inputs):
     for folder in (KNOWN, LOGS):
         folder.mkdir(parents=True, exist_ok=True)
     for path in KNOWN.iterdir():
-        # GitHub removes kept results by itself and would not keep new ones in their place
-        if "CI" not in os.environ and time.time() - path.stat().st_mtime > 7 * 86400:
+        if time.time() - path.stat().st_mtime > 7 * 86400:
             path.unlink()
     with tempfile.TemporaryDirectory() as locks, ThreadPoolExecutor(SIDE_BY_SIDE) as pool:
         os.environ[slots.ENV] = f"{locks}|{max(LEAST_SLOTS, os.cpu_count())}"

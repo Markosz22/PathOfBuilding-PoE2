@@ -62,8 +62,8 @@ def note(command, start):
 
 
 def reuse(parts, produce):
-    """What upstream's own code gives for the same inputs, kept between runs of gate.py on this computer and by
-    the workflow on GitHub. parts are all inputs as bytes, and produce returns bytes."""
+    """What upstream's own code gives for the same inputs, kept between runs of gate.py on this computer.
+    parts are all inputs as bytes, and produce returns bytes."""
     if REUSE not in os.environ:
         return produce()
     key = sha256(b"".join(sha256(part).digest() for part in parts)).hexdigest()

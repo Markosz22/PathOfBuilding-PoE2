@@ -7,7 +7,7 @@ import subprocess
 DLL = Path("native/target/release/pob_power.dll")
 # Locations only
 KEEP = ("CARGO_HOME", "RUSTUP_HOME")
-SCOPE = ("src", "native", "runtime", "spec", ".gitattributes", ".github/workflows", ".cargo")
+SCOPE = ("src", "native", "runtime", "spec", ".gitattributes", ".cargo")
 # Fixtures whose player pool pass the native adapter must refuse: fallback reason and the modifier that causes it
 POOL_FALLBACKS = {"ArmourRecoup": ("tag", "LifeConvertToArmour"), "TotemReservation": ("tag", "ExtraSpirit")}
 

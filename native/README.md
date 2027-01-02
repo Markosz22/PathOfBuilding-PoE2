@@ -50,7 +50,9 @@ Runs the unit tests and whatever else needs no calculation, builds the DLL and c
 python -B native/audit/gate.py --changed
 ```
 
-Also runs the checks that the changes of your branch can affect, in 1 to 6 minutes on 16 threads. `AREAS` in `gate.py` lists them for each file. A file that is not listed there needs every check. The command names it and leaves it to GitHub, which runs all checks and the Lua tests for every pull request.
+Also runs the checks that the changes of your branch can affect, in 1 to 6 minutes on 16 threads. `AREAS` in `gate.py` lists them for each file. If a changed file is not listed there, it runs every check, in about MINUTES minutes.
+
+GitHub runs the same command and the Lua tests once, when a pull request is marked ready for review. It never runs every check: for a change that needs them it only runs the quick check, and the run on your computer counts.
 
 | Check | Compares with Lua |
 |---|---|
@@ -61,7 +63,7 @@ Also runs the checks that the changes of your branch can affect, in 1 to 6 minut
 | `start`, `buffs`, `defence`, `recovery`, `exposure`, `ehp`, `trigger` | The parts up to the estimations |
 | `offence`, `order`, `ailment`, `dot` | The sections of `calcs.offence`, and when each output is written |
 | `boundary` | What the rankings of Life, Mana and attributes start from |
-| `reload_a`, `reload_b` | Builds that a worker reloads in part |
+| `reload` | Builds that a worker reloads in part |
 | `calc_names`, `calc_math`, `calc_data` | Names, rounding, powers and game data |
 
 `isolated`, `deviations`, `bench`, `store`, `start`, `buffs` and `trigger` read the Lua files of the pinned official version. The others read those of this branch, and `isolated` shows that these give the official results.
@@ -85,6 +87,7 @@ Run everything from the repository root.
 3. Write who reviewed each, with decision and evidence, into `native/audit/reviewed.json`. Entries of earlier versions can go.
 4. Correct the lines in `sections.json`, then run `python -B native/audit/drift.py --anchor-sections NEW` and `raw_reads.py` beside it, which writes its file itself.
 5. Run the quick check. If it misses an official change in lines that now run in Rust, list the change in `PORTED` or `CONTEXT` in `gate.py`. If it reports other totals, find the official change behind them before you copy the new numbers.
-6. Merge the pull request with a merge commit. Squashing would lose the official history. Then build the DLL again.
+6. Run `--changed`, which means every check here.
+7. Merge the pull request with a merge commit. Squashing would lose the official history. Then build the DLL again.
 
 Parts of official files that often need care: `ModStore:EvalMod` and its order of tags, `calcs.initEnv` up to `specCopy`, new stats in `data.powerStatList`, and anything that iterates with `pairs`.

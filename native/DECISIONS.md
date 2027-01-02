@@ -12,3 +12,4 @@ The owner of this fork made them. Changing one needs the owner's yes.
 - **Packing stays in Lua.** A prototype that read the Lua tables from Rust took the same time. (2026-12-31)
 - **Made builds only.** No build of a real player gets into the repository.
 - **Git.** `dev` of the fork is the official version with the port on top. Changes come only through pull requests with passing checks and an independent review. (2027-01-01)
+- **Little computing on GitHub.** One run for each pull request, with the checks that the change can affect. Every check at once runs only on the author's computer. (2027-01-02)
