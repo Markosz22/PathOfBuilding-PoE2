@@ -5,13 +5,16 @@
 -- so no adapter reaches it.
 -- Arguments, separated by \30: fixture, library, candidates per set, random states, seed, repeats for
 -- the timings, number of planted faults. With 0 faults, everything else runs. With more, only the named
--- made states run, against every fault. With -1, one candidate gets a wrong number and has to be counted.
+-- made states run, against every fault. Last, "part/parts" shares the faults between programs, and 0 makes the
+-- late writes. With -1, one candidate gets a wrong number and has to be counted.
 local ffi = require("ffi")
 local arguments = {}
 for argument in (...):gmatch("[^\30]+") do arguments[#arguments + 1] = argument end
 local file, library = arguments[1], arguments[2]
-local limit, random, seed, repeats, faults = unpack(arguments, 3)
+local limit, random, seed, repeats, faults, share = unpack(arguments, 3)
 limit, random, seed, repeats, faults = tonumber(limit), tonumber(random), tonumber(seed), tonumber(repeats), tonumber(faults)
+local part, parts = share:match("(%d+)/(%d+)")
+part, parts = tonumber(part), tonumber(parts)
 
 local f = assert(io.open(file, "rb"))
 local xml = f:read("*a")
@@ -1337,7 +1340,7 @@ calcs.buildDefenceEstimations = function(env, actor)
 		else
 			-- The last number only refuses, so no state may find it.
 			local found = {}
-			runMade(env, actor, function(name, wanted)
+			if part > 0 then runMade(env, actor, function(name, wanted)
 				local before, lua, raised = refer(env, actor)
 				local done = true
 				-- Without a fault, the state has to be right. Else it would find every fault.
@@ -1346,7 +1349,7 @@ calcs.buildDefenceEstimations = function(env, actor)
 					if unexpected(result, why, wanted) then error(describe("without a fault, made state", name, result .. " " .. tostring(why)), 0) end
 				end
 				for fault = 1, before and faults + 1 or 0 do
-					if not found[fault] then
+					if not found[fault] and (fault % parts == part - 1 or fault > faults) then
 						lib.pob_ehp_shadow_fault(fault)
 						local result, why = judge(env, actor, before, lua, raised)
 						-- A refusal is no difference.
@@ -1356,8 +1359,8 @@ calcs.buildDefenceEstimations = function(env, actor)
 				end
 				lib.pob_ehp_shadow_fault(0)
 				return before and done
-			end)
-			lateWrites(env, actor, function(name, key, queries, asks)
+			end) end
+			if part == 0 then lateWrites(env, actor, function(name, key, queries, asks)
 				local before, lua, raised = refer(env, actor)
 				local result, why = judge(env, actor, before, lua, raised)
 				if result == "differs" then error(describe("without a late write", name, key .. " before " .. asks .. ": " .. tostring(why)), 0) end
@@ -1366,7 +1369,7 @@ calcs.buildDefenceEstimations = function(env, actor)
 				local result = judge(env, actor, before, lua, raised)
 				lib.pob_ehp_shadow_late("", 0, 0)
 				return result == "differs"
-			end)
+			end) end
 			for fault = 1, faults + 1 do log("fault\t%d\t%s", fault, found[fault] or "") end
 			error("the faults ran", 0)
 		end

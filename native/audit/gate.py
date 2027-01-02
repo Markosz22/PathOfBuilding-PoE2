@@ -307,9 +307,9 @@ def validate_ranking(part, body):
         raise SystemExit("Ranking: no multi-node path compared between the main state and the workers")
 
 
-def validate_reload(body):
+def validate_reload(half, body):
     """reload.py compares. The log must hold every build, equal, each with partial and full reloads."""
-    jobs = reloads.jobs()
+    jobs = reloads.jobs()[half::2]
     expected = [re.escape(name) + rf" seed {seed}: partial {COUNT} full {COUNT} values {COUNT} equal" for name, seed in jobs]
     matched(body, expected + [r"loads: .+", rf"{len(jobs)}/{len(jobs)} equal, {COUNT} values"])
 
@@ -697,7 +697,8 @@ CHECKS = {
     "exposure": ("shadow_exposure", validate_exposure),
     "defence": ("shadow_defence", validate_defence),
     "recovery": ("shadow_recovery", validate_recovery),
-    "reload": ("reload", validate_reload),
+    "reload_a": ("reload --half 0", partial(validate_reload, 0)),
+    "reload_b": ("reload --half 1", partial(validate_reload, 1)),
     "deviations": ("compare deviations", validate_deviations),
     "calc_names": ("calc_names", validate_calc_names),
     "calc_math": ("calc_math", validate_calc_math),
@@ -746,7 +747,7 @@ AREAS = (
     (r"native/audit/shadow_boundary\.py", ("offence", "order", "ranking", "totals", "dps")),
     (r"native/audit/(order|mutate)_offence\.py", ("offence", "order")),
     (r"native/audit/ranking\.(py|lua)", ("ranking", "totals", "dps")),
-    (r"native/audit/reload(_cases)?\.(py|lua)", ("reload",)),
+    (r"native/audit/reload(_cases)?\.(py|lua)", ("reload_a", "reload_b")),
     (r"native/audit/(compare|deviations|node_order|snapshot)\.(py|lua)", ("isolated", "deviations")),
     (r"native/(audit/verify|bench\w*|search)\.(py|lua)", ("bench", "store")),
     # The quick check finds their places in the source

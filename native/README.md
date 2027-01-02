@@ -61,7 +61,7 @@ Also runs the checks that the changes of your branch can affect, in 1 to 6 minut
 | `start`, `buffs`, `defence`, `recovery`, `exposure`, `ehp`, `trigger` | The parts up to the estimations |
 | `offence`, `order`, `ailment`, `dot` | The sections of `calcs.offence`, and when each output is written |
 | `boundary` | What the rankings of Life, Mana and attributes start from |
-| `reload` | Builds that a worker reloads in part |
+| `reload_a`, `reload_b` | Builds that a worker reloads in part |
 | `calc_names`, `calc_math`, `calc_data` | Names, rounding, powers and game data |
 
 `isolated`, `deviations`, `bench`, `store`, `start`, `buffs` and `trigger` read the Lua files of the pinned official version. The others read those of this branch, and `isolated` shows that these give the official results.

@@ -118,11 +118,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("fixtures", nargs="*")
     parser.add_argument("--seeds", type=int, default=1)
+    parser.add_argument("--half", type=int, choices=(0, 1), help="every second build")
     parser.add_argument("--jobs", type=int, default=slots.jobs(6))
     parser.add_argument("--worker", default=WORKER, help="another copy, to try planted mistakes")
     args = parser.parse_args()
     worker = Path(args.worker).resolve().as_posix()
     cases = [(name, seed, worker) for name, seed in jobs(args.fixtures, args.seeds)]
+    if args.half is not None:
+        cases = cases[args.half::2]
     failed, total, count = 0, Counter(), 0
     with ThreadPoolExecutor(args.jobs) as pool:
         for name, seed, problems, loads, values in pool.map(check, cases):

@@ -22,6 +22,8 @@ LIBRARY = "native/target/release/pob_power.dll"
 # Below the DLL's target directory, so nothing here can be mistaken for the real one
 FAULT_CRATE = Path("native/target/ehp-faults")
 FAULT_FIXTURE = "Recovery"
+# The programs that share the faults. One more makes the late writes.
+FAULT_PARTS = 3
 CANDIDATES, RANDOM = 100, 1500
 # What runs without names. No other fixture found a random mistake that these miss.
 CHECKED = ("Recovery", "Minion", "Chained", "ArmourRecoup", "ChargesBuffs")
@@ -383,10 +385,10 @@ def child(arguments):
     print(runtime.run("shadow_ehp.lua", "\x1e".join(arguments)), flush=True)
 
 
-def launch(path, library=LIBRARY, seed=1, repeats=0, faults=0):
+def launch(path, library=LIBRARY, seed=1, repeats=0, faults=0, part=0):
     command = [sys.executable, "-B", __file__, "--child", path.as_posix(), library]
     # A named state has to find each fault, not chance.
-    run = slots.run(command + [str(value) for value in (CANDIDATES, 0 if faults > 0 else RANDOM, seed, repeats, faults)],
+    run = slots.run(command + [str(value) for value in (CANDIDATES, 0 if faults > 0 else RANDOM, seed, repeats, faults, f"{part}/{FAULT_PARTS}")],
                          capture_output=True, text=True, errors="replace")
     return [line.split("\t") for line in run.stdout.splitlines()], run.stderr[-1500:] if run.returncode else ""
 
@@ -429,7 +431,11 @@ def report(name, lines, error):
 
 def report_faults(lines, error):
     failures = []
-    found = {int(line[1]): line[2] for line in lines if line[0] == "fault"}
+    found = {}
+    for line in lines:
+        if line[0] == "fault":
+            # Every program reports all faults, and has found those of its part.
+            found[int(line[1])] = found.get(int(line[1])) or line[2]
     # The last one only refuses and must not be found.
     if error or found.pop(len(FAULTS) + 1, "missing"):
         failures.append(f"faults: {len(found)} ran for {len(FAULTS)}, or a refusal counted as found. {error}")
@@ -518,8 +524,10 @@ def main():
     names = args.fixtures or CHECKED
     failures = []
     with ThreadPoolExecutor(1 if args.timing else args.jobs) as pool:
-        # First, because it takes longest
-        faults = None if args.fixtures else pool.submit(lambda: launch(paths[FAULT_FIXTURE], build_faults(), faults=len(FAULTS)))
+        # First, because they take longest
+        library = None if args.fixtures else pool.submit(build_faults)
+        faults = [] if args.fixtures else [pool.submit(lambda part: launch(paths[FAULT_FIXTURE], library.result(), faults=len(FAULTS), part=part), part)
+                                           for part in range(FAULT_PARTS + 1)]
         wrong = None if args.fixtures else pool.submit(lambda: launch(paths[FAULT_FIXTURE], faults=-1))
         runs = pool.map(lambda name: launch(paths[name], seed=list(paths).index(name) + 1, repeats=args.timing), names)
         for name, run in zip(names, runs):
@@ -528,7 +536,8 @@ def main():
                 failures += test_reports(run[0])
             sys.stdout.flush()
     if not args.fixtures:
-        failures += report_faults(*faults.result()) + report_late(faults.result()[0])
+        lines = [line for run in faults for line in run.result()[0]]
+        failures += report_faults(lines, " ".join(run.result()[1] for run in faults).strip()) + report_late(lines)
         with contextlib.redirect_stdout(io.StringIO()):
             seen = report(FAULT_FIXTURE, *wrong.result())
         if not any(" 1 differ," in why for why in seen):
