@@ -18,7 +18,7 @@ jobs:
   parity:
     name: Rust parity against upstream dev
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:

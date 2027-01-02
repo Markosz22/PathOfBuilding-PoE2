@@ -50,7 +50,7 @@ Runs the unit tests and whatever else needs no calculation, builds the DLL and c
 python -B native/audit/gate.py --changed
 ```
 
-Also runs the checks that the changes of your branch can affect, in 1 to 6 minutes on 16 threads. `AREAS` in `gate.py` lists them for each file. If a changed file is not listed there, it runs every check, in about MINUTES minutes.
+Also runs the checks that the changes of your branch can affect, in 1 to 6 minutes on 16 threads. `AREAS` in `gate.py` lists them for each file. If a changed file is not listed there, it runs every check, which took 19 minutes on 8 threads.
 
 GitHub runs the same command and the Lua tests once, when a pull request is marked ready for review. It never runs every check: for a change that needs them it only runs the quick check, and the run on your computer counts.
 
