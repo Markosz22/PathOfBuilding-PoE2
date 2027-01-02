@@ -308,7 +308,7 @@ def validate_ranking(part, body):
 
 
 def validate_reload(half, body):
-    """reload.py compares. The log must hold every build, equal, each with partial and full reloads."""
+    """reload.py compares. The log must hold every build of its half, equal, each with partial and full reloads."""
     jobs = reloads.jobs()[half::2]
     expected = [re.escape(name) + rf" seed {seed}: partial {COUNT} full {COUNT} values {COUNT} equal" for name, seed in jobs]
     matched(body, expected + [r"loads: .+", rf"{len(jobs)}/{len(jobs)} equal, {COUNT} values"])

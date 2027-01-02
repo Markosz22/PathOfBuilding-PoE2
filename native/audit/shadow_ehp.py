@@ -506,6 +506,10 @@ def test_reports(lines):
     invented = [*faults[:-1], [*faults[-1][:2], "found"]]
     if quiet(report_faults, faults, "") or not all(quiet(report_faults, *run) for run in ((faults[:-1], ""), (faults[1:], ""), (unfound, ""), (invented, ""), (faults, "an error"))):
         failures.append("report_faults() is wrong")
+    # Another program reports the same numbers without a find.
+    empty = [["fault", str(number), ""] for number in range(1, len(FAULTS) + 2)]
+    if quiet(report_faults, faults + empty, "") or quiet(report_faults, empty + faults, "") or not quiet(report_faults, invented + empty, ""):
+        failures.append("report_faults() joins the programs wrongly")
     late = [["late", case, key, "0"] for case, key in LATE_UNSEEN] + [["late", "hits", "Life", "7"]] * LATE_WRITES
     if quiet(report_late, late) or not all(quiet(report_late, wrong) for wrong in (late[1:], late[:-1], [*late, ["late", "hits", "Life", "0"]], [*late, ["late", "hits", "Life", "8"]], [])):
         failures.append("report_late() is wrong")
