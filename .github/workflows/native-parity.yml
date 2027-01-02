@@ -2,6 +2,9 @@ name: Rust parity
 on:
   pull_request:
     branches: [dev]
+  # Only for the kept results below
+  push:
+    branches: [dev]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +17,7 @@ concurrency:
 jobs:
   checks:
     name: ${{ matrix.checks }}
+    if: github.event_name != 'push'
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -35,7 +39,7 @@ jobs:
           - store
           - isolated
           - deviations
-    steps:
+    steps: &steps
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -43,6 +47,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      # What the official version gives. slots.reuse looks each result up by all its inputs, so a wrong list of
+      # files here costs time and cannot give an old result. If a kept one is wrong: gh cache delete --all
+      - uses: actions/cache@v6
+        if: contains(fromJSON('["isolated", "deviations"]'), matrix.checks)
+        with:
+          path: native/target/official-results
+          key: official-${{ matrix.checks }}-${{ hashFiles('native/upstream.sha', 'native/audit/compare.py', 'native/audit/deviations.py', 'native/audit/runtime.py', 'native/audit/drift.py', 'native/audit/snapshot.lua', 'native/audit/node_order.lua', 'native/audit/link_order.lua', 'native/audit/fixtures/**') }}
       - run: python -B native/audit/gate.py ${{ matrix.checks }}
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -51,11 +62,23 @@ jobs:
           path: native/target/checks/
           retention-days: 7
 
+  # A pull request can only use what a run of dev has kept
+  results:
+    name: official results of ${{ matrix.checks }}
+    if: github.event_name == 'push'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [isolated, deviations]
+    steps: *steps
+
   # The rule for the dev branch asks for this name. test.yml runs the Lua tests
   parity:
     name: Rust parity against upstream dev
     runs-on: ubuntu-latest
     needs: checks
-    if: always()
+    if: always() && github.event_name != 'push'
     steps:
       - run: test "${{ needs.checks.result }}" = success
