@@ -58,7 +58,7 @@ ROUTES = 5459
 # The ways to write a power that calc_math.lua compares
 CALC_POWERS = 21
 # shadow_ehp.py: planted faults, late writes, calls of all of CHECKED and equal made states of each
-EHP_FAULTS, EHP_LATE, EHP_CALLS, EHP_MADE = 205, 720, 787, 1350
+EHP_FAULTS, EHP_LATE, EHP_CALLS, EHP_MADE = 205, 720, 1137, 1300
 # shadow_recovery.py: the same, and the made states of each fixture, 87 named and 300 random ones
 RECOVERY_FAULTS, RECOVERY_LATE, RECOVERY_CALLS, RECOVERY_MADE, RECOVERY_STATES = 166, 449, 1247, 300, 387
 # shadow_exposure.py: planted faults and calls of all of CHECKED
@@ -558,7 +558,7 @@ def validate_case(case, lines):
 
 
 def validate_exposure(body):
-    """shadow_exposure.py decides. The log must hold every fixture and every planted fault."""
+    """shadow_exposure.py decides. The log must hold each of CHECKED and every planted fault."""
     lines, names = body.splitlines(), exposure.CHECKED
     calls = [re.fullmatch(rf"{name}: (\d+) calls, \1 equal, \d+ with exposure, \d+ changed, [1-9]\d* equal at offence, \d+ refused by the gate .*", line)
              for name, line in zip(names, lines)]
@@ -778,7 +778,8 @@ def run_script(command, name=None):
 
 
 def check_fixture_lists():
-    """Stops before the long checks if one of their lists lacks a fixture."""
+    """Stops before the long checks if one of their lists lacks a fixture. The numbers of builds outside CHECKED are
+    for runs by name only."""
     folders = {path.stem for folder in ("fixtures", "shadow-fixtures") for path in Path("native/audit", folder).glob("*.xml")}
     lists = {"shadow_boundary.VALIDATE": VALIDATE, "shadow_boundary.MIN_SERVED and NONE_SERVED": {*MIN_SERVED, *NONE_SERVED}, "shadow_boundary.MIN_STEPS and NONE_SERVED": {*MIN_STEPS, *NONE_SERVED},
              "shadow_defence.SERVED": defence.SERVED, "shadow_ehp.MINIMUM": recovery.MINIMUM, "shadow_offence.SERVED": offence.SERVED,

@@ -19,7 +19,7 @@ import slots
 # What runs without names: together every refusal, planted fault, branch and late write. No other fixture found a
 # random mistake that these miss.
 CHECKED = ("Reservation", "InoculationReservation", "BlockCaps", "LifeReservation", "ForcedReservation", "ArmourRecoup", "Equipped",
-           "Recovery", "DotCull", "ChargesUsed", "RageOnce", "ResourceConversion", "WardConversion")
+           "Recovery", "DotCull", "ChargesUsed", "RageOnce", "ResourceConversion", "WardConversion", "LargeTree")
 # selfTest in shadow_defence.lua sends every fault through the comparison of the candidates and through
 # that of the made states. The number of them, and how many every build has something to plant in.
 FAULTS, FAULTS_EACH = 510, 471

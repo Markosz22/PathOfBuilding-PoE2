@@ -2,8 +2,8 @@
 after a release build. Synthetic fixtures only: every call of calcs.offence of the base build and its candidates,
 and states made from the base build, each with a Lua calculation from the same entry state. Exit 1 on a
 difference, on a comparison that misses a planted fault, on a Lua result that the shadow changes, on fewer served
-calls than SERVED or made states than MADE, if no compared state
-reaches a branch, if no state shows a late write of an output, or if the refusals shown are not exactly REFUSALS.
+calls than SERVED or made states than MADE, if no compared state reaches a
+branch, if no state shows a late write of an output, or if the refusals shown are not exactly REFUSALS.
 With --timing, the cost per call, one fixture at a time."""
 import argparse
 from collections import Counter

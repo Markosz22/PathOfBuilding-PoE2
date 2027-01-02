@@ -26,7 +26,7 @@ STAT = "FullDPS"
 # The made states need two skills with different last effects.
 MADE_FIXTURES = ("Exposures", "Reservation")
 # What runs without names. No other fixture found a random mistake that the made states miss. TotemTrap changes
-# the exposure most, and the gate refuses the last two.
+# the exposure most, and the gate refuses calls of the last two.
 CHECKED = (*MADE_FIXTURES, "TotemTrap", "CastOnCrit", "PlagueBearer")
 # Made states of the exposure that are equal, those where Lua raises, and those of the gate
 MADE = ["239", "2", "14"]

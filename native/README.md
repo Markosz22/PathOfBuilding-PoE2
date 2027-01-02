@@ -66,7 +66,7 @@ Also runs the checks that the changes of your branch can affect, in 1 to 6 minut
 
 `isolated`, `deviations`, `bench`, `store`, `start`, `buffs` and `trigger` read the Lua files of the pinned official version. The others read those of this branch, and `isolated` shows that these give the official results.
 
-`gate.py NAME` runs one of them. Its script explains itself at the top, takes names of builds and often has `--timing`. Outputs are in `native/target/checks`. Without names, `defence`, `recovery`, `ehp`, `exposure`, `offence`, `ailment` and `dot` run a few builds only, because random mistakes showed that the others find nothing more. `chain`, `ranking`, `dps` and `isolated` run all builds that they support.
+`gate.py NAME` runs one of them. Its script explains itself at the top, takes names of builds and often has `--timing`. Outputs are in `native/target/checks`. Without names, `defence`, `recovery`, `ehp`, `exposure`, `offence`, `ailment` and `dot` run a few builds only, because random mistakes showed that the others find nothing more. `chain`, `ranking`, `totals`, `dps` and `boundary` still run all.
 
 The comparisons also change builds to reach every branch, and plant mistakes that they have to find. New code needs both: a state for each branch and each refusal, and a planted mistake for each risky step. After a change of ported code, run its `native/audit/mutate_*.py` once. It plants many more, and each has to be found.
 

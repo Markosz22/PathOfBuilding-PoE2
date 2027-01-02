@@ -1,7 +1,7 @@
 """Compares native/src/calc/defence_recovery.rs with the end of calcs.defence (shadow_recovery.lua). Run
 from the root after a release build. Synthetic fixtures only.
 
-Without arguments: every fixture with its candidates and with made states, then the planted faults of
+Without arguments: each of CHECKED with its candidates and with made states, then the planted faults of
 FAULTS and writes that come too late, each of which a named state of FAULT_FIXTURE has to find, and one
 candidate with a wrong number.
 Exit 1 on a difference, a refused or missing candidate, a line that no made state reaches, or a fault
